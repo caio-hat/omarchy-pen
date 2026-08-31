@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "caiohat.pen",
-  "name": "Pixelbook Pen",
+  "name": "Active Pen & Stylus",
   "version": "1.0.0",
-  "author": "Caio",
+  "author": "Caio Hat",
   "license": "MIT",
-  "description": "Central de controle e monitoramento da Dell Active Pen PN579X e Wacom Stylus.",
+  "description": "Central de controle para canetas ativas (Wacom AES, MPP, EMR, BLE): monitoramento de bateria, atalhos do botão superior, modo prancheta (rejeição de palma), captura de tela e ferramentas de desenho.",
   "kinds": [
     "bar-widget"
   ],
@@ -13,14 +13,16 @@
     "barWidget": "Panel.qml"
   },
   "barWidget": {
-    "displayName": "Pixelbook Pen",
-    "description": "Bateria da caneta, ações dos botões, captura OCR, notas e modo prancheta.",
-    "category": "Hardware",
+    "displayName": "Active Pen & Stylus",
+    "description": "Bateria da caneta, atalhos Bluetooth, rejeição de palma e ferramentas rápidas",
+    "category": "Input & Devices",
     "aliases": [
       "pen",
       "stylus",
       "wacom",
-      "activepen"
+      "activepen",
+      "tablet",
+      "dellpen"
     ],
     "allowMultiple": false,
     "defaultSection": "right",

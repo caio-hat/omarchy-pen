@@ -1,11 +1,10 @@
 /*
- * pen-collector.c -- Coletor de baixo custo de dados da Caneta (Wacom AES / Dell PN579X)
+ * collector.c -- Coletor universal de baixo custo de dados da Caneta (Wacom AES / MPP / EMR / BLE)
  *
  * Emite uma linha JSON por intervalo.
- * Custo: < 0.1% CPU no fanless do Pixelbook Eve.
+ * Custo: < 0.1% CPU.
  */
 
-#define _GNU_SOURCE
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdbool.h>
@@ -48,14 +47,15 @@ static void json_escape(const char *in, char *out, size_t out_sz) {
     out[j] = '\0';
 }
 
-static bool is_bt_connected(void) {
+static bool is_bt_pen_connected(char *pen_name, size_t pen_name_sz) {
     DIR *dir = opendir("/sys/class/bluetooth");
     if (!dir) return false;
     struct dirent *e;
     bool connected = false;
+
     while ((e = readdir(dir)) != NULL) {
         if (strncmp(e->d_name, "hci", 3) != 0) continue;
-        char path[512];
+        char path[1024];
         snprintf(path, sizeof(path), "/sys/class/bluetooth/%s", e->d_name);
         DIR *hdir = opendir(path);
         if (hdir) {
@@ -63,6 +63,14 @@ static bool is_bt_connected(void) {
             while ((he = readdir(hdir)) != NULL) {
                 if (strncmp(he->d_name, "hci", 3) == 0 && strchr(he->d_name, ':')) {
                     connected = true;
+                    char name_path[1024];
+                    snprintf(name_path, sizeof(name_path), "/sys/class/bluetooth/%s/%s/name", e->d_name, he->d_name);
+                    char dev_name[128] = "";
+                    if (read_line(name_path, dev_name, sizeof(dev_name)) && strlen(dev_name) > 0) {
+                        if (pen_name && pen_name_sz > 0 && strcasestr(dev_name, "pen")) {
+                            snprintf(pen_name, pen_name_sz, "%s", dev_name);
+                        }
+                    }
                     break;
                 }
             }
@@ -86,13 +94,34 @@ static void collect_and_print(void) {
     DIR *dir = opendir("/sys/class/power_supply");
     long cap = -1;
     char status[64] = "Desconectada";
-    char model[128] = "Dell Active Pen PN579X";
+    char model[128] = "Caneta Wacom / Active Stylus";
     bool present = false;
+    char bt_name[128] = "";
 
     if (dir) {
         struct dirent *e;
         while ((e = readdir(dir)) != NULL) {
-            if (strncmp(e->d_name, "hid-", 4) != 0) continue;
+            bool is_pen_battery = (strncmp(e->d_name, "hid-", 4) == 0) ||
+                                  (strcasestr(e->d_name, "wacom") != NULL) ||
+                                  (strcasestr(e->d_name, "stylus") != NULL) ||
+                                  (strcasestr(e->d_name, "pen") != NULL);
+
+            if (!is_pen_battery) {
+                char scope_path[512];
+                snprintf(scope_path, sizeof(scope_path), "/sys/class/power_supply/%s/scope", e->d_name);
+                char scope[64] = "";
+                if (read_line(scope_path, scope, sizeof(scope)) && strcmp(scope, "Device") == 0) {
+                    char type_path[512];
+                    snprintf(type_path, sizeof(type_path), "/sys/class/power_supply/%s/type", e->d_name);
+                    char type[64] = "";
+                    if (read_line(type_path, type, sizeof(type)) && strcmp(type, "Battery") == 0) {
+                        is_pen_battery = true;
+                    }
+                }
+            }
+
+            if (!is_pen_battery) continue;
+
             char path[512];
             snprintf(path, sizeof(path), "/sys/class/power_supply/%s/capacity", e->d_name);
             long c = read_long(path, -1);
@@ -104,7 +133,11 @@ static void collect_and_print(void) {
                 snprintf(path, sizeof(path), "/sys/class/power_supply/%s/model_name", e->d_name);
                 char m[128] = "";
                 if (read_line(path, m, sizeof(m)) && strlen(m) > 0) {
-                    snprintf(model, sizeof(model), "%s", m);
+                    if (strcasestr(m, "2D1F:5143") || strcasestr(m, "WCOM50C1")) {
+                        snprintf(model, sizeof(model), "Dell Active Pen PN579X (Wacom AES)");
+                    } else {
+                        snprintf(model, sizeof(model), "%s", m);
+                    }
                 }
                 break;
             }
@@ -112,9 +145,12 @@ static void collect_and_print(void) {
         closedir(dir);
     }
 
-    bool bt_conn = is_bt_connected();
+    bool bt_conn = is_bt_pen_connected(bt_name, sizeof(bt_name));
     if (bt_conn) {
         present = true;
+        if (strlen(bt_name) > 0) {
+            snprintf(model, sizeof(model), "%s", bt_name);
+        }
     }
 
     const char *home = getenv("HOME");
