@@ -69,10 +69,11 @@ execute_action_name() {
       setsid xournalpp >/dev/null 2>&1 &
       ;;
     rnote)
-      omarchy-notification-send -g "󰕚" "Caneta: Abrindo Rnote" -t 1500
       if command -v rnote >/dev/null 2>&1; then
+        omarchy-notification-send -g "󰕚" "Caneta: Abrindo Rnote" -t 1500
         setsid rnote >/dev/null 2>&1 &
       else
+        omarchy-notification-send -g "󰕚" "Rnote não instalado (abrindo Xournal++)" -t 2000
         setsid xournalpp >/dev/null 2>&1 &
       fi
       ;;
@@ -96,10 +97,18 @@ execute_action_name() {
       omarchy toggle touchscreen
       ;;
     menu)
-      omarchy-menu toggle root 2>/dev/null || setsid omarchy launch menu >/dev/null 2>&1 &
+      omarchy-notification-send -g "󰍜" "Caneta: Menu Omarchy" -t 1500
+      omarchy-menu toggle root >/dev/null 2>&1 || omarchy launch menu >/dev/null 2>&1 &
       ;;
     calculator)
-      setsid omarchy launch calculator >/dev/null 2>&1 &
+      omarchy-notification-send -g "󰃬" "Caneta: Calculadora" -t 1500
+      if command -v omacalc >/dev/null 2>&1; then
+        setsid omacalc >/dev/null 2>&1 &
+      elif command -v gnome-calculator >/dev/null 2>&1; then
+        setsid gnome-calculator >/dev/null 2>&1 &
+      else
+        omarchy-notification-send -g "󰃬" "Calculadora não encontrada" -t 2000
+      fi
       ;;
     custom_single)
       local cmd
