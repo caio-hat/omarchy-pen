@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "id": "caiohat.pen",
+  "name": "Pixelbook Pen",
+  "version": "1.0.0",
+  "author": "Caio",
+  "license": "MIT",
+  "description": "Central de controle e monitoramento da Dell Active Pen PN579X e Wacom Stylus.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Pixelbook Pen",
+    "description": "Bateria da caneta, ações dos botões, captura OCR, notas e modo prancheta.",
+    "category": "Hardware",
+    "aliases": [
+      "pen",
+      "stylus",
+      "wacom",
+      "activepen"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "refreshIntervalSec": 3,
+      "hideWhenDisconnected": true,
+      "penLowThreshold": 20
+    },
+    "schema": [
+      {
+        "key": "refreshIntervalSec",
+        "type": "integer",
+        "label": "Intervalo de atualização (segundos)",
+        "min": 1,
+        "max": 60,
+        "step": 1,
+        "defaultValue": 3
+      },
+      {
+        "key": "hideWhenDisconnected",
+        "type": "boolean",
+        "label": "Ocultar na barra quando desconectada",
+        "defaultValue": true
+      },
+      {
+        "key": "penLowThreshold",
+        "type": "integer",
+        "label": "Alertar bateria fraca abaixo de (%)",
+        "min": 5,
+        "max": 50,
+        "step": 5,
+        "defaultValue": 20
+      }
+    ]
+  }
+}

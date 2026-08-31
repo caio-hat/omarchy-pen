@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# omarchy-pen-action: Dispatch and manage actions for Dell Active Pen & Wacom Stylus
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy"
+CONFIG_FILE="$CONFIG_DIR/pen-actions.json"
+
+mkdir -p "$CONFIG_DIR"
+
+# Ensure default configuration exists
+if [[ ! -f "$CONFIG_FILE" ]]; then
+  cat << 'EOF' > "$CONFIG_FILE"
+{
+  "single": "xournalpp",
+  "double": "screenshot_region",
+  "long": "ocr",
+  "custom_single": "",
+  "custom_double": "",
+  "custom_long": ""
+}
+EOF
+fi
+
+get_action() {
+  local slot="$1"
+  if command -v jq >/dev/null 2>&1; then
+    jq -r ".$slot // \"\"" "$CONFIG_FILE" 2>/dev/null
+  else
+    python3 -c "import json; data=json.load(open('$CONFIG_FILE')); print(data.get('$slot', ''))" 2>/dev/null
+  fi
+}
+
+set_action() {
+  local slot="$1"
+  local val="$2"
+  python3 -c "
+import json
+try:
+    with open('$CONFIG_FILE', 'r') as f:
+        data = json.load(f)
+except Exception:
+    data = {}
+data['$slot'] = '$val'
+with open('$CONFIG_FILE', 'w') as f:
+    json.dump(data, f, indent=2)
+"
+}
+
+execute_action_name() {
+  local act="$1"
+  local slot="$2"
+
+  # Debounce de 400ms para evitar disparos duplicados
+  if [[ -n "$slot" ]]; then
+    local now last_file last diff
+    now=$(date +%s%N 2>/dev/null | cut -b1-13 || date +%s)
+    last_file="/tmp/omarchy-pen-last-${slot}"
+    last=0
+    [[ -f "$last_file" ]] && last=$(cat "$last_file" 2>/dev/null || echo 0)
+    diff=$(( now - last ))
+    if (( diff < 400 && diff >= 0 )); then
+      exit 0
+    fi
+    echo "$now" > "$last_file"
+  fi
+
+  case "$act" in
+    xournalpp)
+      omarchy-notification-send -g "󰏬" "Caneta: Abrindo Xournal++" -t 1500
+      setsid xournalpp >/dev/null 2>&1 &
+      ;;
+    rnote)
+      omarchy-notification-send -g "󰕚" "Caneta: Abrindo Rnote" -t 1500
+      if command -v rnote >/dev/null 2>&1; then
+        setsid rnote >/dev/null 2>&1 &
+      else
+        setsid xournalpp >/dev/null 2>&1 &
+      fi
+      ;;
+    screenshot_smart|screenshot)
+      omarchy-notification-send -g "󰄀" "Caneta: Captura Interativa" -t 1500
+      setsid omarchy screenshot >/dev/null 2>&1 &
+      ;;
+    screenshot_region)
+      omarchy-notification-send -g "󰹑" "Caneta: Captura de Região" -t 1500
+      setsid omarchy capture screenshot region copy >/dev/null 2>&1 &
+      ;;
+    screenshot_fullscreen)
+      omarchy-notification-send -g "󰹊" "Caneta: Captura de Tela Cheia" -t 1500
+      setsid omarchy capture screenshot fullscreen save >/dev/null 2>&1 &
+      ;;
+    ocr)
+      omarchy-notification-send -g "󰴑" "Caneta: Captura de Texto (OCR)" -t 1500
+      setsid omarchy capture text >/dev/null 2>&1 &
+      ;;
+    toggle_touch|touchscreen)
+      omarchy toggle touchscreen
+      ;;
+    menu)
+      omarchy-menu toggle root 2>/dev/null || setsid omarchy launch menu >/dev/null 2>&1 &
+      ;;
+    calculator)
+      setsid omarchy launch calculator >/dev/null 2>&1 &
+      ;;
+    custom_single)
+      local cmd
+      cmd=$(get_action "custom_single")
+      [[ -n "$cmd" ]] && setsid bash -c "$cmd" >/dev/null 2>&1 &
+      ;;
+    custom_double)
+      local cmd
+      cmd=$(get_action "custom_double")
+      [[ -n "$cmd" ]] && setsid bash -c "$cmd" >/dev/null 2>&1 &
+      ;;
+    custom_long)
+      local cmd
+      cmd=$(get_action "custom_long")
+      [[ -n "$cmd" ]] && setsid bash -c "$cmd" >/dev/null 2>&1 &
+      ;;
+    *)
+      if [[ -n "$act" ]]; then
+        setsid bash -c "$act" >/dev/null 2>&1 &
+      fi
+      ;;
+  esac
+}
+
+cmd="${1:-status}"
+
+case "$cmd" in
+  run)
+    slot="${2:-single}"
+    act=$(get_action "$slot")
+    if [[ -z "$act" ]]; then
+      case "$slot" in
+        single) act="xournalpp" ;;
+        double) act="screenshot_region" ;;
+        long) act="ocr" ;;
+      esac
+    fi
+    execute_action_name "$act" "$slot"
+    ;;
+  exec)
+    execute_action_name "$2" "exec"
+    ;;
+  get)
+    get_action "$2"
+    ;;
+  set)
+    set_action "$2" "$3"
+    ;;
+  status)
+    cat "$CONFIG_FILE"
+    ;;
+  toggle-touch)
+    omarchy toggle touchscreen
+    ;;
+  *)
+    echo "Usage: omarchy-pen-action {run <single|double|long>|exec <action>|get <slot>|set <slot> <val>|status|toggle-touch}"
+    exit 1
+    ;;
+esac
