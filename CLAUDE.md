@@ -70,16 +70,18 @@ Work/omarchy-pen/
 
 ---
 
-## ⚙️ Configurações do Xournal++
+## ⚙️ Configurações Testadas do Xournal++ (Wacom AES)
 
 Em `~/.config/xournalpp/settings.xml`:
-* `<data name="stylus">`: `value="eraser"` (Borracha instantânea ao segurar o botão inferior).
-* `<data name="stylus2">`: `value="highlighter"` (Marca-texto ao segurar o botão superior).
-* `<data name="right">`: `value="highlighter"`.
+* `<property name="inputSystemTPCButton" value="true"/>` (Sincronização de cliques com o toque).
+* `<data name="WCOM50C1:00 2D1F:5143 Stylus">`: `deviceClass="2"` (Pen - Caneta normal).
+* `<data name="WCOM50C1:00 2D1F:5143 Stylus (Eraser)">`: `deviceClass="3"` (Eraser - Borracha pelo canal de indução do botão inferior).
+* `<data name="stylus">`: `tool="highlighter"`, `color="ffffff00"`, `size="medium"` (Marca-texto amarelo ao segurar o botão superior).
+* `<data name="eraser">`: `tool="eraser"`, `eraserMode="default"`, `size="medium"`.
 
 ---
 
-## 📋 Lista de Tarefas & Problemas Conhecidos para Próximas Sessões
+## 📋 Lista de Tarefas & Próximos Passos
 
 - [ ] **Seleção Retangular na Captura**: No `slurp`, a ponta da caneta opera como clique de ponto/janela inteligente. Avaliar suporte a arrasto retangular direto via mesa digitalizadora ou fallback suave.
 - [ ] **Configurador de Botões Laterais**: Permitir customizar dinamicamente o comportamento dos botões laterais (Borracha vs Laço de Seleção vs Marca-Texto) direto pelo widget.

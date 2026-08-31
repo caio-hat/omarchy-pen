@@ -6,17 +6,19 @@ Widget e suíte de utilitários para integração da **Dell Active Pen PN579X** 
 
 ## 🚀 Funcionalidades
 
-* 󰏬 **Status em Tempo Real**: Nível de carga da pilha AAAA, conexão Bluetooth e atividade do digitalizador.
+* 󰏬 **Status em Tempo Real**: Nível de carga da pilha AAAA (sysfs), estado de repouso/conexão Bluetooth (BLE) e atividade do digitalizador Wacom AES.
 * 󰟽 **Modo Prancheta (Rejeição de Palma)**: Alternância rápida de touchscreen para desenhar/escrever com a mão apoiada na tela sem toques acidentais.
 * 󰜱 **Personalização de Botões Bluetooth**:
   * 1 Clique, 2 Cliques e Segurar configuráveis diretamente na interface.
   * Grade de 2 colunas com seleção rápida em 1 clique (sem loops de cliques).
-  * Botão de teste imediato para cada ação.
-* 󰚥 **Ações dos Botões Laterais Wacom**:
-  * Botão Inferior: Borracha instantânea no Xournal++.
-  * Botão Superior: Marca-texto translúcido / Clique direito.
+  * Botão de teste imediato para cada ação com debounce integrado.
+* 󰚥 **Perfis Rápidos para Botões Laterais Wacom AES**:
+  * **Estudo / Leitura**: Superior = Marca-Texto Amarelo (`highlighter`) | Inferior = Borracha Instantânea (`eraser`).
+  * **Desenho / Edição**: Superior = Laço de Seleção (`selectRegion`) | Inferior = Borracha Instantânea (`eraser`).
+  * **Geometria / Formas**: Superior = Régua / Retângulo (`drawRect`) | Inferior = Borracha Instantânea (`eraser`).
+  * **Apresentador / Laser**: Superior = Apontador Laser (`laserPointerPen`) | Inferior = Borracha Instantânea (`eraser`).
 * 󰴑 **Caixa de Ferramentas Rápidas**: Xournal++, Captura OCR de texto, Screenshot de Região e Menu Omarchy.
-* 🎨 **Design Nativo**: 100% Nerd Fonts, paleta de cores dinâmica e compatível com todos os temas do Omarchy.
+* 🎨 **Design Nativo**: 100% Nerd Fonts (zero emojis), paleta de cores dinâmica e compatível com todos os temas do Omarchy.
 
 ---
 

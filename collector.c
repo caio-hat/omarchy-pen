@@ -121,6 +121,7 @@ static void collect_and_print(void) {
     char single_act[64] = "xournalpp";
     char double_act[64] = "screenshot_region";
     char long_act[64] = "ocr";
+    char side_profile[64] = "study";
 
     if (home) {
         char cfg_path[512];
@@ -134,6 +135,7 @@ static void collect_and_print(void) {
                     if (strcmp(k, "single") == 0) snprintf(single_act, sizeof(single_act), "%s", v);
                     else if (strcmp(k, "double") == 0) snprintf(double_act, sizeof(double_act), "%s", v);
                     else if (strcmp(k, "long") == 0) snprintf(long_act, sizeof(long_act), "%s", v);
+                    else if (strcmp(k, "side_profile") == 0) snprintf(side_profile, sizeof(side_profile), "%s", v);
                 }
             }
             fclose(f);
@@ -145,7 +147,7 @@ static void collect_and_print(void) {
     json_escape(model, esc_model, sizeof(esc_model));
 
     printf("{\"present\":%s,\"capacity\":%ld,\"status\":\"%s\",\"model\":\"%s\","
-           "\"bt_connected\":%s,\"touchscreen\":%s,"
+           "\"bt_connected\":%s,\"touchscreen\":%s,\"side_profile\":\"%s\","
            "\"actions\":{\"single\":\"%s\",\"double\":\"%s\",\"long\":\"%s\"}}\n",
            present ? "true" : "false",
            cap,
@@ -153,6 +155,7 @@ static void collect_and_print(void) {
            esc_model,
            bt_conn ? "true" : "false",
            is_touchscreen_enabled() ? "true" : "false",
+           side_profile,
            single_act,
            double_act,
            long_act);

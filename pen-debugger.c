@@ -164,6 +164,18 @@ int main(int argc, char **argv) {
                     } else if (ev[j].type == EV_MSC && ev[j].code == MSC_SCAN) {
                         LOG_MSG("📡 [SCANCODE BRUTO] Origem: [%s] Scancode: 0x%x (%d)\n",
                                devs[i].name, ev[j].value, ev[j].value);
+                    } else if (ev[j].type == EV_ABS) {
+                        if (ev[j].code == ABS_PRESSURE || ev[j].code == ABS_DISTANCE) {
+                            LOG_MSG("✏️ [DIGITALIZADOR PRESSÃO/DISTÂNCIA] Origem: [%s] Code: %d -> Valor: %d\n",
+                                   devs[i].name, ev[j].code, ev[j].value);
+                        } else if (ev[j].code == ABS_X || ev[j].code == ABS_Y) {
+                            // Limita log de coordenadas X/Y
+                            static int coord_counter = 0;
+                            if ((++coord_counter % 20) == 0) {
+                                LOG_MSG("📍 [COORDENADAS CANETA/TOQUE] Origem: [%s] %s: %d\n",
+                                       devs[i].name, (ev[j].code == ABS_X) ? "X" : "Y", ev[j].value);
+                            }
+                        }
                     }
                 }
             }

@@ -3,6 +3,7 @@
 
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy"
 CONFIG_FILE="$CONFIG_DIR/pen-actions.json"
+XOURNALPP_SETTINGS="${XDG_CONFIG_HOME:-$HOME/.config}/xournalpp/settings.xml"
 
 mkdir -p "$CONFIG_DIR"
 
@@ -13,6 +14,7 @@ if [[ ! -f "$CONFIG_FILE" ]]; then
   "single": "xournalpp",
   "double": "screenshot_region",
   "long": "ocr",
+  "side_profile": "study",
   "custom_single": "",
   "custom_double": "",
   "custom_long": ""
@@ -43,6 +45,69 @@ data['$slot'] = '$val'
 with open('$CONFIG_FILE', 'w') as f:
     json.dump(data, f, indent=2)
 "
+}
+
+set_side_profile() {
+  local prof="${1:-study}"
+  python3 -c "
+import xml.etree.ElementTree as ET
+import os
+
+path = '$XOURNALPP_SETTINGS'
+if os.path.exists(path):
+    try:
+        tree = ET.parse(path)
+        root = tree.getroot()
+        btn_cfg = root.find('.//data[@name=\"buttonConfig\"]')
+        if btn_cfg is not None:
+            prof_map = {
+                'study': {'tool': 'highlighter', 'color': 'ffffff00', 'size': 'medium', 'drawingType': 'default'},
+                'drawing': {'tool': 'selectRegion', 'color': 'ff000000', 'size': 'thin', 'drawingType': 'default'},
+                'geometry': {'tool': 'drawRect', 'color': 'ff000000', 'size': 'thin', 'drawingType': 'default'},
+                'pointer': {'tool': 'laserPointerPen', 'color': 'ffff0000', 'size': 'medium', 'drawingType': 'default'},
+            }
+            attrs = prof_map.get('$prof', prof_map['study'])
+            
+            tags = btn_cfg.findall('data')
+            names = ['default', 'eraser', 'left', 'middle', 'right', 'stylus', 'stylus2', 'touch']
+            for i, tag in enumerate(tags):
+                if not tag.get('name') and i < len(names):
+                    tag.set('name', names[i])
+                    
+            for data in btn_cfg.findall('data'):
+                dname = data.get('name')
+                if dname == 'stylus':
+                    for child in list(data): data.remove(child)
+                    for k, v in attrs.items():
+                        attr_type = 'hex' if k == 'color' else 'string'
+                        ET.SubElement(data, 'attribute', {'name': k, 'type': attr_type, 'value': v})
+                elif dname in ['stylus2', 'eraser', 'middle', 'right']:
+                    for child in list(data): data.remove(child)
+                    ET.SubElement(data, 'attribute', {'name': 'eraserMode', 'type': 'string', 'value': 'default'})
+                    ET.SubElement(data, 'attribute', {'name': 'size', 'type': 'string', 'value': 'medium'})
+                    ET.SubElement(data, 'attribute', {'name': 'tool', 'type': 'string', 'value': 'eraser'})
+                    
+            ET.indent(tree, space='  ')
+            tree.write(path, encoding='UTF-8', xml_declaration=True)
+    except Exception as e:
+        pass
+"
+  set_action "side_profile" "$prof"
+
+  case "$prof" in
+    study)
+      omarchy-notification-send -g "󰏫" "Perfil Estudo: Marca-Texto + Borracha" -t 1500
+      ;;
+    drawing)
+      omarchy-notification-send -g "󰚥" "Perfil Desenho: Laço/Seleção + Borracha" -t 1500
+      ;;
+    geometry)
+      omarchy-notification-send -g "󰘚" "Perfil Geometria: Formas/Régua + Borracha" -t 1500
+      ;;
+    pointer)
+      omarchy-notification-send -g "󰛨" "Perfil Laser: Apresentação + Borracha" -t 1500
+      ;;
+  esac
 }
 
 execute_action_name() {
@@ -157,6 +222,12 @@ case "$cmd" in
   set)
     set_action "$2" "$3"
     ;;
+  profile|set-profile)
+    set_side_profile "$2"
+    ;;
+  get-profile)
+    get_action "side_profile"
+    ;;
   status)
     cat "$CONFIG_FILE"
     ;;
@@ -164,7 +235,7 @@ case "$cmd" in
     omarchy toggle touchscreen
     ;;
   *)
-    echo "Usage: omarchy-pen-action {run <single|double|long>|exec <action>|get <slot>|set <slot> <val>|status|toggle-touch}"
+    echo "Usage: omarchy-pen-action {run <single|double|long>|exec <action>|get <slot>|set <slot> <val>|profile <study|drawing|geometry|pointer>|status|toggle-touch}"
     exit 1
     ;;
 esac
