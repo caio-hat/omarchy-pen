@@ -358,7 +358,7 @@ Panel {
               // Linha 1: Titulo do slot + Botao Testar
               Item {
                 width: parent.width
-                implicitHeight: slotTitleText.implicitHeight
+                implicitHeight: Math.max(slotTitleText.implicitHeight, testBtn.implicitHeight)
 
                 Text {
                   id: slotTitleText
@@ -372,6 +372,7 @@ Panel {
                 }
 
                 Button {
+                  id: testBtn
                   anchors.right: parent.right
                   anchors.verticalCenter: parent.verticalCenter
                   bordered: true
@@ -452,109 +453,67 @@ Panel {
           }
 
           PanelSeparator { width: parent.width }
-          PanelSectionHeader { width: parent.width; text: "PERFIL DOS BOTÕES LATERAIS (WACOM AES)" }
+          PanelSectionHeader { width: parent.width; text: "BOTÕES LATERAIS NO CORPO (WACOM AES)" }
 
-          Column {
+          Rectangle {
             width: parent.width
-            spacing: Style.space(6)
+            implicitHeight: barrelCol.implicitHeight + Style.space(12)
+            radius: Style.cornerRadius
+            color: Util.alpha(root.foreground, 0.04)
 
-            Grid {
-              width: parent.width
-              columns: 2
-              spacing: Style.space(4)
-              readonly property real colW: (width - spacing) / 2
+            Column {
+              id: barrelCol
+              x: Style.space(8)
+              y: Style.space(6)
+              width: parent.width - Style.space(16)
+              spacing: Style.space(6)
 
-              Repeater {
-                model: root.sideProfiles
-                delegate: Button {
-                  required property var modelData
-                  required property int index
-                  width: parent.colW
-                  bordered: true
-                  selected: modelData.id === root.currentSideProfile
-                  foreground: selected ? root.accent : root.foreground
-                  fontFamily: root.fontFamily
-                  fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-                  text: modelData.icon + " " + modelData.label
-                  tooltipText: modelData.desc
-                  onClicked: root.setSideProfile(modelData.id)
+              Item {
+                width: parent.width
+                implicitHeight: Math.max(btnInfTitle.implicitHeight, btnInfDesc.implicitHeight)
+                Text {
+                  id: btnInfTitle
+                  anchors.left: parent.left
+                  anchors.top: parent.top
+                  text: "󰚥  Botão Inferior (Perto da ponta):"
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+                  font.bold: true
                 }
               }
-            }
+              Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "• No Xournal++: Borracha Instantânea (ao segurar).\n• No Rnote: Apagador rápido."
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+              }
 
-            Rectangle {
-              width: parent.width
-              implicitHeight: barrelCol.implicitHeight + Style.space(10)
-              radius: Style.cornerRadius
-              color: Util.alpha(root.foreground, 0.04)
+              PanelSeparator { width: parent.width }
 
-              Column {
-                id: barrelCol
-                x: Style.space(8)
-                y: Style.space(6)
-                width: parent.width - Style.space(16)
-                spacing: Style.space(4)
-
-                Item {
-                  width: parent.width
-                  implicitHeight: Math.max(btnInfTitle.implicitHeight, btnInfDesc.implicitHeight)
-                  Text {
-                    id: btnInfTitle
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    text: "󰚥  Botão Inferior:"
-                    color: root.foreground
-                    font.family: root.fontFamily
-                    font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-                    font.bold: true
-                  }
-                  Text {
-                    id: btnInfDesc
-                    anchors.left: btnInfTitle.right
-                    anchors.leftMargin: Style.space(6)
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    elide: Text.ElideRight
-                    text: "Borracha Instantânea (ao segurar)"
-                    color: root.dim
-                    font.family: root.fontFamily
-                    font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-                  }
+              Item {
+                width: parent.width
+                implicitHeight: Math.max(btnSupTitle.implicitHeight, btnSupDesc.implicitHeight)
+                Text {
+                  id: btnSupTitle
+                  anchors.left: parent.left
+                  anchors.top: parent.top
+                  text: "󰏫  Botão Superior (Mais acima):"
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+                  font.bold: true
                 }
-
-                Item {
-                  width: parent.width
-                  implicitHeight: Math.max(btnSupTitle.implicitHeight, btnSupDesc.implicitHeight)
-                  Text {
-                    id: btnSupTitle
-                    anchors.left: parent.left
-                    anchors.top: parent.top
-                    text: "󰏫  Botão Superior:"
-                    color: root.accent
-                    font.family: root.fontFamily
-                    font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-                    font.bold: true
-                  }
-                  Text {
-                    id: btnSupDesc
-                    anchors.left: btnSupTitle.right
-                    anchors.leftMargin: Style.space(6)
-                    anchors.right: parent.right
-                    anchors.top: parent.top
-                    elide: Text.ElideRight
-                    text: {
-                      switch (root.currentSideProfile) {
-                        case "drawing": return "Laço / Seleção de Região"
-                        case "geometry": return "Formas / Retângulo"
-                        case "pointer": return "Apontador Laser Vermelho"
-                        default: return "Marca-Texto Amarelo Translúcido"
-                      }
-                    }
-                    color: root.foreground
-                    font.family: root.fontFamily
-                    font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-                  }
-                }
+              }
+              Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: "• No Xournal++: Marca-Texto translúcido (#ffffff00).\n• No Desktop / Navegador: Clique Direito do Mouse."
+                color: root.dim
+                font.family: root.fontFamily
+                font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
               }
             }
           }
