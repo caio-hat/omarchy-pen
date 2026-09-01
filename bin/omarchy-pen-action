@@ -83,6 +83,12 @@ execute_action_name() {
       elif flatpak info com.github.flxzt.rnote >/dev/null 2>&1; then
         omarchy-notification-send -g "󰕚" "Caneta: Abrindo Rnote" -t 1500 2>/dev/null
         setsid flatpak run com.github.flxzt.rnote >/dev/null 2>&1 &
+      elif command -v omarchy-install-app >/dev/null 2>&1; then
+        omarchy-notification-send -g "󰕚" "Rnote não instalado" -m "Abrindo instalador no terminal flutuante..." -t 3000 2>/dev/null
+        setsid omarchy-install-app 'Rnote' rnote >/dev/null 2>&1 &
+      elif command -v omarchy >/dev/null 2>&1; then
+        omarchy-notification-send -g "󰕚" "Rnote não instalado" -m "Abrindo instalador no terminal flutuante..." -t 3000 2>/dev/null
+        setsid omarchy install app 'Rnote' rnote >/dev/null 2>&1 &
       else
         omarchy-notification-send -g "󰕚" "Rnote não instalado (abrindo Xournal++)" -t 2000 2>/dev/null
         setsid xournalpp >/dev/null 2>&1 &

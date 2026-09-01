@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
+import Quickshell.Bluetooth
 import qs.Ui
 import qs.Commons
 
@@ -27,6 +28,25 @@ Panel {
 
   readonly property string actionBin: "omarchy-pen-action"
 
+  // --- Dispositivo Bluetooth Ativo ---------------------------------------
+  readonly property var devices: (typeof Bluetooth !== "undefined" && Bluetooth && Bluetooth.devices) ? Bluetooth.devices.values : []
+
+  readonly property var btPenDevice: {
+    for (var i = 0; i < devices.length; i++) {
+      var d = devices[i]
+      if (!d) continue
+      var n = ((d.name || "") + " " + (d.deviceName || "") + " " + (d.alias || "")).toLowerCase()
+      if (n.indexOf("pen") !== -1 || n.indexOf("stylus") !== -1 || n.indexOf("pn579x") !== -1 || n.indexOf("wacom") !== -1) {
+        return d
+      }
+    }
+    return null
+  }
+
+  readonly property int btCapacity: (btPenDevice && btPenDevice.batteryAvailable && btPenDevice.battery !== undefined && btPenDevice.battery >= 0)
+    ? Math.round(btPenDevice.battery * 100)
+    : -1
+
   // --- Dados Coletados ----------------------------------------------------
   property var penData: ({})
   property bool hasData: false
@@ -37,10 +57,10 @@ Panel {
   readonly property string collectorPath: decodeURIComponent(
     String(Qt.resolvedUrl("pen-collector")).replace("file://", ""))
 
-  readonly property bool penPresent: penData.present === true
-  readonly property int penCapacity: Number(penData.capacity) >= 0 ? Number(penData.capacity) : -1
+  readonly property bool btConnected: (btPenDevice && btPenDevice.connected) || penData.bt_connected === true
+  readonly property bool penPresent: penData.present === true || btConnected
+  readonly property int penCapacity: btCapacity >= 0 ? btCapacity : (Number(penData.capacity) >= 0 ? Number(penData.capacity) : -1)
   readonly property bool penLow: penCapacity >= 0 && penCapacity <= penLowThreshold
-  readonly property bool btConnected: penData.bt_connected === true
   readonly property bool touchscreenOn: pendingTouch !== undefined ? pendingTouch : (penData.touchscreen !== false)
   property var pendingTouch: undefined
 
