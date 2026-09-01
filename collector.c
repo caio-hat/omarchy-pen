@@ -158,6 +158,7 @@ static void collect_and_print(void) {
     char double_act[64] = "screenshot_region";
     char long_act[64] = "ocr";
     char side_profile[64] = "study";
+    long last_battery = -1;
 
     if (home) {
         char cfg_path[512];
@@ -167,11 +168,14 @@ static void collect_and_print(void) {
             char line[256];
             while (fgets(line, sizeof(line), f)) {
                 char k[64], v[64];
+                long num_val = -1;
                 if (sscanf(line, " \"%63[^\"]\": \"%63[^\"]\"", k, v) == 2) {
                     if (strcmp(k, "single") == 0) snprintf(single_act, sizeof(single_act), "%s", v);
                     else if (strcmp(k, "double") == 0) snprintf(double_act, sizeof(double_act), "%s", v);
                     else if (strcmp(k, "long") == 0) snprintf(long_act, sizeof(long_act), "%s", v);
                     else if (strcmp(k, "side_profile") == 0) snprintf(side_profile, sizeof(side_profile), "%s", v);
+                } else if (sscanf(line, " \"%63[^\"]\": %ld", k, &num_val) == 2) {
+                    if (strcmp(k, "last_battery") == 0) last_battery = num_val;
                 }
             }
             fclose(f);
@@ -182,11 +186,12 @@ static void collect_and_print(void) {
     json_escape(status, esc_status, sizeof(esc_status));
     json_escape(model, esc_model, sizeof(esc_model));
 
-    printf("{\"present\":%s,\"capacity\":%ld,\"status\":\"%s\",\"model\":\"%s\","
+    printf("{\"present\":%s,\"capacity\":%ld,\"last_battery\":%ld,\"status\":\"%s\",\"model\":\"%s\","
            "\"bt_connected\":%s,\"touchscreen\":%s,\"side_profile\":\"%s\","
            "\"actions\":{\"single\":\"%s\",\"double\":\"%s\",\"long\":\"%s\"}}\n",
            present ? "true" : "false",
            cap,
+           last_battery,
            esc_status,
            esc_model,
            bt_conn ? "true" : "false",

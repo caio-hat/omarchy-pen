@@ -47,9 +47,23 @@ Panel {
     ? Math.round(btPenDevice.battery * 100)
     : -1
 
+  property int lastKnownBtBattery: -1
+  onBtCapacityChanged: {
+    if (btCapacity >= 0) {
+      lastKnownBtBattery = btCapacity
+      run(actionBin + " set-battery " + btCapacity)
+    }
+  }
+
   // --- Dados Coletados ----------------------------------------------------
   property var penData: ({})
   property bool hasData: false
+
+  onPenDataChanged: {
+    if (penData && Number(penData.last_battery) >= 0 && lastKnownBtBattery < 0) {
+      lastKnownBtBattery = Number(penData.last_battery)
+    }
+  }
 
   readonly property int refreshIntervalSec: Math.max(1, Math.min(60, Number(setting("refreshIntervalSec", 3)) || 3))
   readonly property int penLowThreshold: Number(setting("penLowThreshold", 20)) || 20
@@ -59,7 +73,7 @@ Panel {
 
   readonly property bool btConnected: (btPenDevice && btPenDevice.connected) || penData.bt_connected === true
   readonly property bool penPresent: penData.present === true || btConnected
-  readonly property int penCapacity: btCapacity >= 0 ? btCapacity : (Number(penData.capacity) >= 0 ? Number(penData.capacity) : -1)
+  readonly property int penCapacity: lastKnownBtBattery >= 0 ? lastKnownBtBattery : (Number(penData.capacity) >= 0 ? Number(penData.capacity) : -1)
   readonly property bool penLow: penCapacity >= 0 && penCapacity <= penLowThreshold
   readonly property bool touchscreenOn: pendingTouch !== undefined ? pendingTouch : (penData.touchscreen !== false)
   property var pendingTouch: undefined
@@ -297,7 +311,7 @@ Panel {
           foreground: !root.touchscreenOn ? root.accent : root.foreground
           fontFamily: root.fontFamily
           fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-          text: root.touchscreenOn ? "󰐥  Touchscreen: Ativado (Toque dos dedos ligado)" : "󰏬  Modo Prancheta: Ativado (Toque dos dedos desativado)"
+          text: root.touchscreenOn ? "󰐥  Touchscreen: Ativado" : "󰏬  Modo Prancheta: Ativado (Apenas caneta)"
           tooltipText: "Desativa o toque capacitivo dos dedos para desenhar ou escrever apoiando a mão confortavelmente na tela sem toques acidentais."
           onClicked: root.toggleTouchscreen()
         }

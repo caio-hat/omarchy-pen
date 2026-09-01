@@ -178,6 +178,12 @@ case "$cmd" in
   set)
     set_action "$2" "$3"
     ;;
+  set-battery)
+    level="${2-}"
+    if [[ -n "$level" && -f "$CONFIG_FILE" ]]; then
+      tmp=$(jq --argjson b "$level" '.last_battery = $b' "$CONFIG_FILE" 2>/dev/null) && echo "$tmp" > "$CONFIG_FILE"
+    fi
+    ;;
   status)
     cat "$CONFIG_FILE"
     ;;
@@ -185,7 +191,7 @@ case "$cmd" in
     omarchy toggle touchscreen
     ;;
   *)
-    echo "Usage: omarchy-pen-action {run <single|double|long>|exec <action>|get <slot>|set <slot> <val>|status|toggle-touch}"
+    echo "Usage: omarchy-pen-action {run <single|double|long>|exec <action>|get <slot>|set <slot> <val>|set-battery <pct>|status|toggle-touch}"
     exit 1
     ;;
 esac
