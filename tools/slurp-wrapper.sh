@@ -4,9 +4,11 @@
 
 REAL_SLURP="/usr/bin/slurp"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 # Locate pen-slurp-bridge
-if [[ -x "/home/caiotechlabs/Work/omarchy-pen/tools/pen-slurp-bridge" ]]; then
-  BRIDGE_BIN="/home/caiotechlabs/Work/omarchy-pen/tools/pen-slurp-bridge"
+if [[ -x "$SCRIPT_DIR/pen-slurp-bridge" ]]; then
+  BRIDGE_BIN="$SCRIPT_DIR/pen-slurp-bridge"
 elif [[ -x "$HOME/.config/omarchy/plugins/caiohat.pen/tools/pen-slurp-bridge" ]]; then
   BRIDGE_BIN="$HOME/.config/omarchy/plugins/caiohat.pen/tools/pen-slurp-bridge"
 elif command -v pen-slurp-bridge >/dev/null 2>&1; then

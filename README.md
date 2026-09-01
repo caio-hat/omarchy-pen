@@ -1,73 +1,91 @@
 # Omarchy Active Pen & Stylus (`caiohat.pen`)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Platform: Omarchy Linux](https://img.shields.io/badge/Platform-Omarchy%20Linux-orange.svg)](https://omarchy.org)
-[![Quickshell: Compatible](https://img.shields.io/badge/Quickshell-Native-brightgreen.svg)](https://quickshell.outfoxxed.me)
+<p align="center">
+  <img src="assets/cover-1080p.png" alt="Omarchy Active Pen & Stylus Banner" width="100%">
+</p>
 
-Central de controle, telemetria de bateria e integração de canetas ativas (**Wacom AES**, **Microsoft Pen Protocol / MPP**, **Wacom EMR** e **Bluetooth Low Energy**) para o **Omarchy Linux**.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://omarchy.org"><img src="https://img.shields.io/badge/Platform-Omarchy%20Linux-orange.svg" alt="Platform: Omarchy Linux"></a>
+  <a href="https://quickshell.outfoxxed.me"><img src="https://img.shields.io/badge/Quickshell-Native-brightgreen.svg" alt="Quickshell: Compatible"></a>
+</p>
 
----
-
-## 🚀 Funcionalidades
-
-* 󰏬 **Telemetria de Bateria em Tempo Real**: Leitura direta via `sysfs` (< 0.1% CPU) para pilhas AAAA e baterias recarregáveis de canetas ativas.
-* 󰟽 **Modo Prancheta (Rejeição de Palma)**: Alternância instantânea de touchscreen para apoiar a mão confortavelmente na tela ao desenhar ou escrever.
-* 󰜱 **Personalização de Botões Bluetooth (Windows Ink BLE)**:
-  * Suporte nativo a **1 Clique**, **2 Cliques** e **Segurar (~1s)**.
-  * Grade de ações rápidas integrada com acionamento em 1 clique.
-  * Botão de teste imediato com debounce de 400ms.
-* ✂️ **Seleção de Região Nativa com a Caneta (`slurp` Bridge)**:
-  * Permite arrastar e desenhar retângulos de seleção diretamente com a ponta da caneta em capturas de tela e OCR (`omarchy capture text` / `screenshot`).
-* 󰚥 **Calibração de Botões Laterais**:
-  * **Botão Inferior (perto da ponta)**: Borracha instantânea no Xournal++ e Rnote.
-  * **Botão Superior (mais acima)**: Marca-texto amarelo translúcido no Xournal++ e clique direito no desktop/navegador.
-* 🎨 **Design Nativo Omarchy**:
-  * 100% Nerd Fonts (zero emojis).
-  * Paleta dinâmica sincronizada automaticamente com o tema ativo do sistema.
+Comprehensive control center, real-time battery telemetry, and full active stylus suite (**Wacom AES**, **Microsoft Pen Protocol / MPP**, **Universal Stylus Initiative / USI**, **Wacom EMR**, and **Bluetooth Low Energy**) for **Omarchy Linux** and **Hyprland**.
 
 ---
 
-## 🖊️ Hardware Suportado
+## 🚀 Key Features
 
-| Fabricante / Linha | Modelos Testados e Compatíveis | Protocolos |
+* 󰏬 **Real-time Stylus Battery Telemetry**: Direct, lightweight `sysfs` kernel power supply monitoring (< 0.1% CPU) for AAAA batteries and rechargeable active styluses with smart BLE standby detection.
+* 󰟽 **Tablet Mode & Palm Rejection (1-Click)**: Instantly disable capacitive finger touch to rest your palm naturally across the glass display while drawing or handwriting.
+* 󰍹 **Multi-Monitor Display Mapping & Anti-Drift**: Map the digitizer directly to the internal laptop screen (`eDP-1`), across all monitors, or auto-detect to eliminate cursor stretching on external displays.
+* 󰏤 **Tip Pressure Sensitivity Curves**: Switch instantly between **Soft (1.8x)**, **Standard (1.0x)**, and **Firm (0.5x)** response curves with synchronized configuration across Xournal++ and Rnote.
+* 󰠮 **Dynamic Barrel Button Profiles**: Seamless presets for physical stylus body buttons:
+  * **Study**: Upper $\rightarrow$ Translucent Highlighter (`#ffffff00`), Lower $\rightarrow$ Instant Eraser.
+  * **Art & Drawing**: Upper $\rightarrow$ Selection Lasso (`selectRect`), Lower $\rightarrow$ Precision Eraser.
+  * **Productivity**: Upper $\rightarrow$ Hand / Pan navigation, Lower $\rightarrow$ Eraser / Tools.
+  * **Presentation**: Upper $\rightarrow$ Red Laser Pointer (`#ffff0000`), Lower $\rightarrow$ Highlighter.
+* 󰜱 **Top Bluetooth Button Shortcuts (Windows Ink BLE)**:
+  * Native triggers for **1 Click (Single tap)**, **2 Clicks (Double tap)**, and **Hold (~1s)**.
+  * Interactive 2-column quick action grid with 400ms hardware debounce.
+  * Immediate in-widget test buttons for each action slot.
+* 🎨 **Native Omarchy Aesthetic**:
+  * 100% Nerd Fonts icons (zero emojis).
+  * Dynamic Catppuccin / Tokyo Night color palette matching system themes.
+
+---
+
+## 🖊️ Supported Hardware & Protocols
+
+| Brand / Line | Tested & Supported Models | Protocols |
 | :--- | :--- | :--- |
-| **Dell** | Active Pen PN579X, PN771M, PN557W, Premier Pen | Wacom AES 1.0/2.0, MPP 1.5, BLE |
+| **Dell** | Active Pen PN579X, PN771M, PN557W, Premier Rechargeable Pen | Wacom AES 1.0/2.0, MPP 1.5, BLE |
 | **Lenovo** | Active Pen 1 & 2, Precision Pen 2, ThinkPad Pen Pro | Wacom AES 1.0/2.0, BLE |
-| **Wacom** | Bamboo Ink, Bamboo Ink Plus | Wacom AES, MPP, BLE |
+| **Wacom** | Bamboo Ink, Bamboo Ink Plus, Intuos Pen | Wacom AES, MPP, EMR, BLE |
 | **HP** | Rechargeable Active Pen G3, Tilt Pen | Wacom AES 2.0, MPP, BLE |
 | **Microsoft** | Surface Pen, Surface Slim Pen 2 | MPP 1.5/2.0, BLE |
 | **Google** | Pixelbook Pen (Eve) | Wacom AES |
+| **Generic** | All Wacom AES, MPP, USI, and libinput tablet digitizers | libinput / evdev |
 
 ---
 
-## 🛠️ Instalação e Desenvolvimento
+## 🛠️ Installation & Setup
 
-### 1. Clonar ou Linkar o Repositório
+### 1. Clone into Omarchy Plugins Directory
 ```bash
-# Linkar na pasta de plugins do Omarchy
-ln -sf /home/caiotechlabs/Work/omarchy-pen ~/.config/omarchy/plugins/caiohat.pen
+git clone https://github.com/caio-hat/omarchy-pen.git ~/.config/omarchy/plugins/caiohat.pen
 ```
 
-### 2. Compilar os Binários Nativos em C
+### 2. Build Native C Collector Binaries
 ```bash
-cd /home/caiotechlabs/Work/omarchy-pen
+cd ~/.config/omarchy/plugins/caiohat.pen
 make
 ```
 
-### 3. Sincronizar os Utilitários no `$PATH`
+### 3. Sync Utilities to `$PATH`
 ```bash
 cp bin/omarchy-pen-action ~/.local/bin/omarchy-pen-action
-chmod +x ~/.local/bin/omarchy-pen-action ~/.local/bin/slurp
+chmod +x ~/.local/bin/omarchy-pen-action
 ```
 
-### 4. Reiniciar o Shell
+### 4. Restart Omarchy Shell
 ```bash
 omarchy restart shell
 ```
 
 ---
 
-## ⚙️ Arquitetura Técnica
+## 🗑️ Uninstallation
+
+```bash
+rm -rf ~/.config/omarchy/plugins/caiohat.pen
+rm -f ~/.local/bin/omarchy-pen-action
+omarchy restart shell
+```
+
+---
+
+## ⚙️ Architecture
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
@@ -79,18 +97,19 @@ omarchy restart shell
 │      ├── /sys/class/bluetooth/* (BLE connection state)       │
 │      └── omarchy toggle touchscreen (Palm rejection state)   │
 ├──────────────────────────────────────────────────────────────┤
-│  Input & Event Pipeline                                      │
-│  ├── BLE Top Button (0x7006f / 0x7006e / 0x7006d)             │
-│  │   └── Hyprland -> omarchy-pen-action (1-click / 2-clicks) │
-│  ├── Stylus Tip & Barrel Buttons (Wacom AES)                 │
-│  │   └── libinput -> Xournal++ (Eraser / Highlighter)        │
-│  └── Slurp Bridge (tools/pen-slurp-bridge)                   │
-│      └── Translates BTN_TOUCH to virtual BTN_LEFT during OCR │
+│  Input & Event Dispatcher (omarchy-pen-action)               │
+│  ├── Top Bluetooth Button (1-Click / 2-Clicks / Hold)        │
+│  │   └── Hyprland -> omarchy-pen-action -> Setsid decoupled  │
+│  ├── Digitizer Pressure Curves & Output Mapping              │
+│  │   └── ~/.config/xournalpp/settings.xml & Rnote GSettings  │
+│  └── Barrel Button Multi-Profile Sync                        │
+│      └── Study / Art / Productivity / Presentation           │
 └──────────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 📄 Licença
+## 📄 License
 
-Distribuído sob a licença **MIT**. Consulte [LICENSE](LICENSE) para mais detalhes.
+Distributed under the **MIT License**. See [LICENSE](LICENSE) for details.
+

@@ -1,4 +1,8 @@
 pen-collector
 pen-debugger
+tools/pen-slurp-bridge
+tools/pen-debugger
 *.o
 *.log
+.DS_Store
+

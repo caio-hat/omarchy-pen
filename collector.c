@@ -13,6 +13,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <ctype.h>
 
 static bool read_line(const char *path, char *buf, size_t sz) {
     int fd = open(path, O_RDONLY);
@@ -90,11 +91,34 @@ static bool is_touchscreen_enabled(void) {
     return access(path, F_OK) != 0;
 }
 
+static bool is_process_running(const char *proc_name) {
+    DIR *dir = opendir("/proc");
+    if (!dir) return false;
+    struct dirent *e;
+    bool found = false;
+    size_t plen = strlen(proc_name);
+    while ((e = readdir(dir)) != NULL) {
+        if (isdigit(e->d_name[0])) {
+            char comm_path[512];
+            snprintf(comm_path, sizeof(comm_path), "/proc/%s/comm", e->d_name);
+            char comm[64] = "";
+            if (read_line(comm_path, comm, sizeof(comm))) {
+                if (strncmp(comm, proc_name, plen) == 0) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+    }
+    closedir(dir);
+    return found;
+}
+
 static void collect_and_print(void) {
     DIR *dir = opendir("/sys/class/power_supply");
     long cap = -1;
-    char status[64] = "Desconectada";
-    char model[128] = "Caneta Wacom / Active Stylus";
+    char status[64] = "Disconnected";
+    char model[128] = "Active Stylus / Wacom AES";
     bool present = false;
     char bt_name[128] = "";
 
@@ -158,6 +182,8 @@ static void collect_and_print(void) {
     char double_act[64] = "screenshot_region";
     char long_act[64] = "ocr";
     char side_profile[64] = "study";
+    char pressure_profile[64] = "medium";
+    char output_target[64] = "eDP-1";
     long last_battery = -1;
 
     if (home) {
@@ -174,6 +200,8 @@ static void collect_and_print(void) {
                     else if (strcmp(k, "double") == 0) snprintf(double_act, sizeof(double_act), "%s", v);
                     else if (strcmp(k, "long") == 0) snprintf(long_act, sizeof(long_act), "%s", v);
                     else if (strcmp(k, "side_profile") == 0) snprintf(side_profile, sizeof(side_profile), "%s", v);
+                    else if (strcmp(k, "pressure_profile") == 0) snprintf(pressure_profile, sizeof(pressure_profile), "%s", v);
+                    else if (strcmp(k, "output_target") == 0) snprintf(output_target, sizeof(output_target), "%s", v);
                 } else if (sscanf(line, " \"%63[^\"]\": %ld", k, &num_val) == 2) {
                     if (strcmp(k, "last_battery") == 0) last_battery = num_val;
                 }
@@ -186,8 +214,12 @@ static void collect_and_print(void) {
     json_escape(status, esc_status, sizeof(esc_status));
     json_escape(model, esc_model, sizeof(esc_model));
 
+    bool xopp_running = is_process_running("xournalpp");
+    bool rnote_running = is_process_running("rnote");
+
     printf("{\"present\":%s,\"capacity\":%ld,\"last_battery\":%ld,\"status\":\"%s\",\"model\":\"%s\","
-           "\"bt_connected\":%s,\"touchscreen\":%s,\"side_profile\":\"%s\","
+           "\"bt_connected\":%s,\"touchscreen\":%s,\"xopp_running\":%s,\"rnote_running\":%s,"
+           "\"side_profile\":\"%s\",\"pressure_profile\":\"%s\",\"output_target\":\"%s\","
            "\"actions\":{\"single\":\"%s\",\"double\":\"%s\",\"long\":\"%s\"}}\n",
            present ? "true" : "false",
            cap,
@@ -196,7 +228,11 @@ static void collect_and_print(void) {
            esc_model,
            bt_conn ? "true" : "false",
            is_touchscreen_enabled() ? "true" : "false",
+           xopp_running ? "true" : "false",
+           rnote_running ? "true" : "false",
            side_profile,
+           pressure_profile,
+           output_target,
            single_act,
            double_act,
            long_act);

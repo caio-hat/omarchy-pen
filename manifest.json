@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "Caio Hat",
   "license": "MIT",
-  "description": "Central de controle para canetas ativas (Wacom AES, MPP, EMR, BLE): monitoramento de bateria, atalhos do botão superior, modo prancheta (rejeição de palma), captura de tela e ferramentas de desenho.",
+  "description": "Comprehensive control center for active pens and styluses (Wacom AES, MPP, USI, EMR, BLE): battery monitoring, top Bluetooth button actions, palm rejection tablet mode, display mapping, tip pressure curves, and lateral button profiles.",
   "kinds": [
     "bar-widget"
   ],
@@ -14,7 +14,7 @@
   },
   "barWidget": {
     "displayName": "Active Pen & Stylus",
-    "description": "Bateria da caneta, atalhos Bluetooth, rejeição de palma e ferramentas rápidas",
+    "description": "Stylus battery status, Bluetooth shortcuts, palm rejection, pressure curves, and quick drawing tools",
     "category": "Input & Devices",
     "aliases": [
       "pen",
@@ -35,7 +35,7 @@
       {
         "key": "refreshIntervalSec",
         "type": "integer",
-        "label": "Intervalo de atualização (segundos)",
+        "label": "Refresh interval (seconds)",
         "min": 1,
         "max": 60,
         "step": 1,
@@ -44,13 +44,13 @@
       {
         "key": "hideWhenDisconnected",
         "type": "boolean",
-        "label": "Ocultar na barra quando desconectada",
+        "label": "Hide from bar when disconnected",
         "defaultValue": true
       },
       {
         "key": "penLowThreshold",
         "type": "integer",
-        "label": "Alertar bateria fraca abaixo de (%)",
+        "label": "Low battery alert threshold (%)",
         "min": 5,
         "max": 50,
         "step": 5,

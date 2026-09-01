@@ -18,6 +18,10 @@ Panel {
   readonly property bool isVisible: !hideWhenDisconnected || penPresent || penCapacity >= 0 || btConnected
   visible: isVisible
 
+  onOpenedChanged: {
+    if (opened && flick) flick.contentY = 0
+  }
+
   // --- Tokens de Tema -----------------------------------------------------
   readonly property color foreground: bar ? bar.foreground : Color.foreground
   readonly property color urgent: bar ? bar.urgent : Color.urgent
@@ -87,24 +91,67 @@ Panel {
     long: "ocr"
   })
 
-  // Catalogo de acoes com icones testados e compativeis
+  readonly property string sideProfile: penData.side_profile || "study"
+  readonly property string pressureProfile: penData.pressure_profile || "medium"
+  readonly property string outputTarget: penData.output_target || "eDP-1"
+
+  function setSideProfile(p) {
+    run(actionBin + " set-side-profile " + p)
+    var updated = Object.assign({}, penData)
+    updated.side_profile = p
+    penData = updated
+  }
+
+  function setPressureProfile(p) {
+    run(actionBin + " set-pressure " + p)
+    var updated = Object.assign({}, penData)
+    updated.pressure_profile = p
+    penData = updated
+  }
+
+  function setOutputTarget(t) {
+    run(actionBin + " set-output " + t)
+    var updated = Object.assign({}, penData)
+    updated.output_target = t
+    penData = updated
+  }
+
+  readonly property bool xoppRunning: penData.xopp_running === true
+  readonly property bool rnoteRunning: penData.rnote_running === true
+
+  function sideProfileSummary(p) {
+    switch (p) {
+      case "study":
+        return "• Upper: Translucent Highlighter (Xournal++) / Brush (Rnote)\n• Lower (Tip): Instant Eraser"
+      case "art":
+        return "• Upper: Selection Lasso (Xournal++ & Rnote)\n• Lower (Tip): Precision Eraser"
+      case "productivity":
+        return "• Upper: Hand / Pan (Xournal++) / Selector (Rnote)\n• Lower (Tip): Eraser / Tools"
+      case "presentation":
+        return "• Upper: Laser Pointer (Xournal++) / Tools (Rnote)\n• Lower (Tip): Highlighter / Shapes"
+      default:
+        return "• Upper: Custom\n• Lower (Tip): Eraser"
+    }
+  }
+
+  // Action catalog with tested nerd font icons
   readonly property var actionCatalog: [
-    { id: "xournalpp", icon: "󰏬", label: "Xournal++ (Notas)" },
-    { id: "rnote", icon: "󰕚", label: "Rnote (Quadro)" },
-    { id: "ocr", icon: "󰴑", label: "Captura OCR" },
-    { id: "screenshot_region", icon: "󰹑", label: "Captura Região" },
-    { id: "screenshot_smart", icon: "󰄀", label: "Captura Interativa" },
-    { id: "screenshot_fullscreen", icon: "󰹊", label: "Tela Cheia" },
-    { id: "toggle_touch", icon: "󰐥", label: "Touchscreen" },
-    { id: "menu", icon: "󰍜", label: "Menu Omarchy" },
-    { id: "calculator", icon: "󰃬", label: "Calculadora" }
+    { id: "xournalpp", icon: "󰏬", label: "Xournal++ (Notes)" },
+    { id: "rnote", icon: "󰕚", label: "Rnote (Sketchbook)" },
+    { id: "ocr", icon: "󰴑", label: "Text OCR Capture" },
+    { id: "screenshot_region", icon: "󰹑", label: "Region Screenshot" },
+    { id: "screenshot_smart", icon: "󰄀", label: "Interactive Capture" },
+    { id: "screenshot_fullscreen", icon: "󰹊", label: "Fullscreen Capture" },
+    { id: "toggle_touch", icon: "󰐥", label: "Toggle Touchscreen" },
+    { id: "menu", icon: "󰍜", label: "Omarchy Menu" },
+    { id: "calculator", icon: "󰃬", label: "Calculator" }
   ]
 
   function actionInfo(actId) {
     for (var i = 0; i < actionCatalog.length; i++) {
       if (actionCatalog[i].id === actId) return actionCatalog[i]
     }
-    return { id: actId, icon: "󰘚", label: actId || "Nenhuma" }
+    return { id: actId, icon: "󰘚", label: actId || "None" }
   }
 
   function setAction(slot, actId) {
@@ -118,15 +165,15 @@ Panel {
   function run(cmd) { if (bar) bar.run(cmd) }
 
   function triggerAction(actId) {
-    run(actionBin + " exec " + actId)
+    run(actionBin + " trigger " + actId)
   }
 
   function toggleTouchscreen() {
     pendingTouch = !touchscreenOn
-    run(actionBin + " toggle-touch")
+    run(actionBin + " trigger toggle_touch")
   }
 
-  // --- Processo Coletor em C ----------------------------------------------
+  // --- Native C Collector Process -----------------------------------------
   Process {
     id: collectorProc
     command: [root.collectorPath, "--interval", String(root.refreshIntervalSec)]
@@ -157,16 +204,26 @@ Panel {
     onTriggered: { if (!collectorProc.running) collectorProc.running = true }
   }
 
-  // --- Botão na Barra de Tarefas ------------------------------------------
+  IpcHandler {
+    target: "caiohat.pen"
+
+    function open() { root.open() }
+    function close() { root.close() }
+    function show() { root.open() }
+    function hide() { root.close() }
+    function toggle() { root.toggle() }
+  }
+
+  // --- Taskbar Widget Button ----------------------------------------------
   BarIconButton {
     id: button
     anchors.fill: parent
     bar: root.bar
     text: "󰏬"
-    tooltipText: "Caneta Digitalizadora & Wacom\n" +
-      (root.penCapacity >= 0 ? "Bateria: " + root.penCapacity + "%\n" : "") +
-      (root.btConnected ? "󰂱 Bluetooth: Conectado\n" : "󰂲 Bluetooth: Em repouso (Standby)\n") +
-      "Clique para abrir o painel da caneta"
+    tooltipText: "Active Stylus & Digitizer\n" +
+      (root.penCapacity >= 0 ? "Battery: " + root.penCapacity + "%\n" : "") +
+      (root.btConnected ? "󰂱 Bluetooth: Connected\n" : "󰂲 Bluetooth: Standby (BLE)\n") +
+      "Click to open stylus panel"
     onPressed: root.toggle()
   }
 
@@ -179,7 +236,7 @@ Panel {
     open: root.opened
     focusTarget: keyCatcher
     contentWidth: panel.fittedContentWidth(Style.space(420))
-    contentHeight: panel.fittedContentHeight(column.implicitHeight, Style.space(620))
+    contentHeight: panel.fittedContentHeight(column.implicitHeight, Style.space(720))
 
     PanelKeyCatcher {
       id: keyCatcher
@@ -239,7 +296,7 @@ Panel {
             Text {
               width: parent.width
               elide: Text.ElideRight
-              text: root.penData.model || "Caneta Wacom / Active Stylus"
+              text: root.penData.model || "Active Stylus / Wacom AES"
               color: root.foreground
               font.family: root.fontFamily
               font.pixelSize: (Style.font && Style.font.body) ? Style.font.body : 13
@@ -249,8 +306,8 @@ Panel {
               width: parent.width
               elide: Text.ElideRight
               text: root.penCapacity >= 0
-                ? ("Digitalizador Ativo · " + (root.btConnected ? "󰂱 Bluetooth Pareado" : "󰂲 BLE em Repouso"))
-                : "Caneta fora de alcance"
+                ? ("Active Digitizer · " + (root.btConnected ? "󰂱 Bluetooth Paired" : "󰂲 BLE Standby"))
+                : "Stylus out of range"
               color: root.dim
               font.family: root.fontFamily
               font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
@@ -270,17 +327,17 @@ Panel {
         }
 
         PanelSeparator { width: parent.width }
-        PanelSectionHeader { width: parent.width; text: "BATERIA & ESTADO" }
+        PanelSectionHeader { width: parent.width; text: "BATTERY & STATUS" }
 
-        // ── Barra de Carga ─────────────────────────────────────────
+        // ── Battery Meter ───────────────────────────────────────────
         Column {
           width: parent.width
           spacing: Style.space(4)
 
           Meter {
             width: parent.width
-            label: "Nível de Carga da Bateria"
-            valueText: root.penCapacity >= 0 ? (root.penCapacity + "%") : "Aguardando leitura"
+            label: "Stylus Battery Level"
+            valueText: root.penCapacity >= 0 ? (root.penCapacity + "%") : "Waiting for reading"
             fraction: root.penCapacity >= 0 ? (root.penCapacity / 100.0) : 0
             fillColor: root.penLow ? root.urgent : root.accent
             foreground: root.foreground
@@ -290,10 +347,10 @@ Panel {
           Text {
             width: parent.width
             text: {
-              if (root.penCapacity >= 75) return "Bateria com carga excelente."
-              if (root.penCapacity >= 30) return "Nível de bateria adequado."
-              if (root.penCapacity >= 0) return "Bateria fraca — considere recarregar ou trocar a pilha."
-              return "Aproxime a caneta da tela para ler o nível de carga."
+              if (root.penCapacity >= 75) return "Battery health excellent."
+              if (root.penCapacity >= 30) return "Battery level adequate."
+              if (root.penCapacity >= 0) return "Low battery — consider charging or replacing battery."
+              return "Bring stylus near the screen to read battery charge."
             }
             color: root.dim
             font.family: root.fontFamily
@@ -302,7 +359,7 @@ Panel {
         }
 
         PanelSeparator { width: parent.width }
-        PanelSectionHeader { width: parent.width; text: "MODO PRANCHETA & TOQUE" }
+        PanelSectionHeader { width: parent.width; text: "TABLET MODE & TOUCH" }
 
         Button {
           width: parent.width
@@ -311,20 +368,110 @@ Panel {
           foreground: !root.touchscreenOn ? root.accent : root.foreground
           fontFamily: root.fontFamily
           fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-          text: root.touchscreenOn ? "󰐥  Touchscreen: Ativado" : "󰏬  Modo Prancheta: Ativado (Apenas caneta)"
-          tooltipText: "Desativa o toque capacitivo dos dedos para desenhar ou escrever apoiando a mão confortavelmente na tela sem toques acidentais."
+          text: root.touchscreenOn ? "󰐥  Touchscreen: Enabled" : "󰏬  Tablet Mode: Active (Pen only)"
+          tooltipText: "Disables capacitive finger touch so you can rest your hand naturally on the screen without accidental touches."
           onClicked: root.toggleTouchscreen()
         }
 
         PanelSeparator { width: parent.width }
-        PanelSectionHeader { width: parent.width; text: "ATALHOS DO BOTÃO SUPERIOR (BLUETOOTH)" }
+        PanelSectionHeader { width: parent.width; text: "DISPLAY MAPPING" }
 
-        // ── Slots de Ação do Botão Superior ─────────────────────────
+        Row {
+          width: parent.width
+          spacing: Style.space(6)
+          readonly property real cellW: (width - (spacing * 2)) / 3
+
+          Button {
+            width: parent.cellW
+            bordered: true
+            selected: root.outputTarget === "eDP-1" || root.outputTarget === "auto"
+            foreground: (root.outputTarget === "eDP-1" || root.outputTarget === "auto") ? root.accent : root.foreground
+            fontFamily: root.fontFamily
+            fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+            text: "󰍹  Integrated"
+            tooltipText: "Locks pen and touch to internal laptop screen (prevents stretching with external monitors)"
+            onClicked: root.setOutputTarget("eDP-1")
+          }
+
+          Button {
+            width: parent.cellW
+            bordered: true
+            selected: root.outputTarget === "all"
+            foreground: root.outputTarget === "all" ? root.accent : root.foreground
+            fontFamily: root.fontFamily
+            fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+            text: "󰍺  All"
+            tooltipText: "Maps pen input across all connected external and internal displays"
+            onClicked: root.setOutputTarget("all")
+          }
+
+          Button {
+            width: parent.cellW
+            bordered: true
+            selected: root.outputTarget !== "eDP-1" && root.outputTarget !== "auto" && root.outputTarget !== "all"
+            foreground: (root.outputTarget !== "eDP-1" && root.outputTarget !== "auto" && root.outputTarget !== "all") ? root.accent : root.foreground
+            fontFamily: root.fontFamily
+            fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+            text: "󰄀  Auto"
+            tooltipText: "Auto-detects active digitizer display"
+            onClicked: root.setOutputTarget("auto")
+          }
+        }
+
+        PanelSeparator { width: parent.width }
+        PanelSectionHeader { width: parent.width; text: "PRESSURE SENSITIVITY" }
+
+        Row {
+          width: parent.width
+          spacing: Style.space(6)
+          readonly property real cellW: (width - (spacing * 2)) / 3
+
+          Button {
+            width: parent.cellW
+            bordered: true
+            selected: root.pressureProfile === "soft"
+            foreground: root.pressureProfile === "soft" ? root.accent : root.foreground
+            fontFamily: root.fontFamily
+            fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+            text: "󰏤  Soft"
+            tooltipText: "Soft curve (1.8x): responsive light strokes for effortless handwriting"
+            onClicked: root.setPressureProfile("soft")
+          }
+
+          Button {
+            width: parent.cellW
+            bordered: true
+            selected: root.pressureProfile === "medium"
+            foreground: root.pressureProfile === "medium" ? root.accent : root.foreground
+            fontFamily: root.fontFamily
+            fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+            text: "󰏬  Standard"
+            tooltipText: "Linear curve (1.0x): standard 1:1 digitizer hardware sensitivity"
+            onClicked: root.setPressureProfile("medium")
+          }
+
+          Button {
+            width: parent.cellW
+            bordered: true
+            selected: root.pressureProfile === "firm"
+            foreground: root.pressureProfile === "firm" ? root.accent : root.foreground
+            fontFamily: root.fontFamily
+            fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+            text: "󰠮  Firm"
+            tooltipText: "Firm curve (0.5x): high control for precision sketching and calligraphy"
+            onClicked: root.setPressureProfile("firm")
+          }
+        }
+
+        PanelSeparator { width: parent.width }
+        PanelSectionHeader { width: parent.width; text: "TOP BUTTON SHORTCUTS (BLUETOOTH)" }
+
+        // ── Top Button Action Slots ────────────────────────────────
         Repeater {
           model: [
-            { slot: "single", name: "1 Clique", sub: "Toque simples", act: root.actions.single || "xournalpp" },
-            { slot: "double", name: "2 Cliques", sub: "Toque duplo", act: root.actions.double || "screenshot_region" },
-            { slot: "long",   name: "Segurar",   sub: "Pressionar ~1s", act: root.actions.long || "ocr" }
+            { slot: "single", name: "1 Click", sub: "Single tap", act: root.actions.single || "xournalpp" },
+            { slot: "double", name: "2 Clicks", sub: "Double tap", act: root.actions.double || "screenshot_region" },
+            { slot: "long",   name: "Hold",   sub: "Press ~1s", act: root.actions.long || "ocr" }
           ]
 
           delegate: Column {
@@ -338,7 +485,7 @@ Panel {
             width: parent.width
             spacing: Style.space(4)
 
-            // Linha 1: Titulo do slot + Botao Testar
+            // Row 1: Slot title + Test Button
             Item {
               width: parent.width
               implicitHeight: Math.max(slotTitleText.implicitHeight, testBtn.implicitHeight)
@@ -362,13 +509,13 @@ Panel {
                 foreground: root.accent
                 fontFamily: root.fontFamily
                 fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-                text: "Testar"
-                tooltipText: "Disparar a ação agora"
+                text: "Test"
+                tooltipText: "Trigger this action now"
                 onClicked: root.triggerAction(slotDelegate.currentSlotAct)
               }
             }
 
-            // Linha 2: Botao de Selecao de Acao
+            // Row 2: Selected Action Selector Button
             Button {
               width: parent.width
               bordered: true
@@ -377,57 +524,48 @@ Panel {
               fontFamily: root.fontFamily
               fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
               text: root.actionInfo(slotDelegate.currentSlotAct).icon + "  " + root.actionInfo(slotDelegate.currentSlotAct).label + "    " + (slotDelegate.isEditing ? "󰅃" : "󰅂")
-              tooltipText: "Clique para escolher outra ação na grade"
+              tooltipText: "Click to choose another action from catalog"
               onClicked: {
-                root.editingSlot = slotDelegate.isEditing ? "" : slotDelegate.currentSlot
+                if (root.editingSlot === slotDelegate.currentSlot) {
+                  root.editingSlot = ""
+                } else {
+                  root.editingSlot = slotDelegate.currentSlot
+                }
               }
             }
 
-            // Linha 3: Grade de 2 colunas para selecao rapida quando aberto
-            Rectangle {
+            // Quick Selection Grid
+            Item {
               width: parent.width
+              implicitHeight: slotDelegate.isEditing ? actionGrid.implicitHeight + Style.space(4) : 0
               visible: slotDelegate.isEditing
-              implicitHeight: pickerCol.implicitHeight + Style.space(12)
-              radius: Style.cornerRadius
-              color: Util.alpha(root.foreground, 0.04)
-              border.width: Style.normalBorderWidth
-              border.color: Util.alpha(root.accent, 0.35)
+              clip: true
 
-              Column {
-                id: pickerCol
-                x: Style.space(6)
-                y: Style.space(6)
-                width: parent.width - Style.space(12)
+              Behavior on implicitHeight {
+                NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
+              }
+
+              Grid {
+                id: actionGrid
+                width: parent.width
+                columns: 2
                 spacing: Style.space(4)
+                readonly property real cellWidth: (width - spacing) / 2
 
-                Text {
-                  text: "Selecione a ação desejada:"
-                  color: root.accent
-                  font.family: root.fontFamily
-                  font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-                  font.bold: true
-                }
-
-                Grid {
-                  width: parent.width
-                  columns: 2
-                  spacing: Style.space(4)
-                  readonly property real colW: (width - spacing) / 2
-
-                  Repeater {
-                    model: root.actionCatalog
-                    delegate: Button {
-                      required property var modelData
-                      required property int index
-                      width: parent.colW
-                      bordered: true
-                      selected: modelData.id === root.actions[slotDelegate.currentSlot]
-                      foreground: selected ? root.accent : root.foreground
-                      fontFamily: root.fontFamily
-                      fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-                      text: modelData.icon + " " + modelData.label
-                      onClicked: root.setAction(slotDelegate.currentSlot, modelData.id)
-                    }
+                Repeater {
+                  model: root.actionCatalog
+                  delegate: Button {
+                    id: actItem
+                    required property var modelData
+                    width: actionGrid.cellWidth
+                    bordered: true
+                    selected: slotDelegate.currentSlotAct === modelData.id
+                    foreground: slotDelegate.currentSlotAct === modelData.id ? root.accent : root.foreground
+                    fontFamily: root.fontFamily
+                    fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 10
+                    text: modelData.icon + "  " + modelData.label
+                    tooltipText: "Assign " + modelData.label + " to " + slotDelegate.currentSlotName
+                    onClicked: root.setAction(slotDelegate.currentSlot, modelData.id)
                   }
                 }
               }
@@ -436,64 +574,90 @@ Panel {
         }
 
         PanelSeparator { width: parent.width }
-        PanelSectionHeader { width: parent.width; text: "BOTÕES LATERAIS DO CORPO (DIGITALIZADOR)" }
+        PanelSectionHeader { width: parent.width; text: "BARREL BUTTON PROFILES (DIGITIZER)" }
+
+        Grid {
+          width: parent.width
+          columns: 2
+          spacing: Style.space(6)
+          readonly property real cellW: (width - spacing) / 2
+
+          Button {
+            width: parent.cellW
+            bordered: true
+            selected: root.sideProfile === "study"
+            foreground: root.sideProfile === "study" ? root.accent : root.foreground
+            fontFamily: root.fontFamily
+            fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+            text: "󰠮  Study"
+            tooltipText: "Upper: Highlighter · Lower: Eraser"
+            onClicked: root.setSideProfile("study")
+          }
+
+          Button {
+            width: parent.cellW
+            bordered: true
+            selected: root.sideProfile === "art"
+            foreground: root.sideProfile === "art" ? root.accent : root.foreground
+            fontFamily: root.fontFamily
+            fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+            text: "󰏤  Art & Drawing"
+            tooltipText: "Upper: Selection Lasso · Lower: Eraser"
+            onClicked: root.setSideProfile("art")
+          }
+
+          Button {
+            width: parent.cellW
+            bordered: true
+            selected: root.sideProfile === "productivity"
+            foreground: root.sideProfile === "productivity" ? root.accent : root.foreground
+            fontFamily: root.fontFamily
+            fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+            text: "󰍹  Productivity"
+            tooltipText: "Upper: Hand / Pan · Lower: Eraser"
+            onClicked: root.setSideProfile("productivity")
+          }
+
+          Button {
+            width: parent.cellW
+            bordered: true
+            selected: root.sideProfile === "presentation"
+            foreground: root.sideProfile === "presentation" ? root.accent : root.foreground
+            fontFamily: root.fontFamily
+            fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+            text: "󰈈  Presentation"
+            tooltipText: "Upper: Laser Pointer · Lower: Highlighter"
+            onClicked: root.setSideProfile("presentation")
+          }
+        }
 
         Rectangle {
           width: parent.width
-          implicitHeight: barrelCol.implicitHeight + Style.space(12)
+          implicitHeight: profileSummaryCol.implicitHeight + Style.space(16)
           radius: Style.cornerRadius
-          color: Util.alpha(root.foreground, 0.04)
+          color: Util.alpha(root.foreground, 0.05)
+          border.color: Util.alpha(root.foreground, 0.12)
+          border.width: 1
 
           Column {
-            id: barrelCol
-            x: Style.space(8)
-            y: Style.space(6)
-            width: parent.width - Style.space(16)
-            spacing: Style.space(6)
+            id: profileSummaryCol
+            anchors.fill: parent
+            anchors.margins: Style.space(8)
+            spacing: Style.space(4)
 
-            Item {
-              width: parent.width
-              implicitHeight: Math.max(btnInfTitle.implicitHeight, btnInfDesc.implicitHeight)
-              Text {
-                id: btnInfTitle
-                anchors.left: parent.left
-                anchors.top: parent.top
-                text: "󰚥  Botão Inferior (Perto da ponta):"
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-                font.bold: true
-              }
-            }
             Text {
               width: parent.width
-              wrapMode: Text.WordWrap
-              text: "• No Xournal++: Borracha Instantânea (ao segurar).\n• No Rnote: Apagador rápido."
-              color: root.dim
+              text: "Active Digitizer Mapping:"
+              color: root.foreground
               font.family: root.fontFamily
               font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
+              font.bold: true
             }
 
-            PanelSeparator { width: parent.width }
-
-            Item {
-              width: parent.width
-              implicitHeight: Math.max(btnSupTitle.implicitHeight, btnSupDesc.implicitHeight)
-              Text {
-                id: btnSupTitle
-                anchors.left: parent.left
-                anchors.top: parent.top
-                text: "󰏫  Botão Superior (Mais acima):"
-                color: root.foreground
-                font.family: root.fontFamily
-                font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-                font.bold: true
-              }
-            }
             Text {
               width: parent.width
               wrapMode: Text.WordWrap
-              text: "• No Xournal++: Marca-Texto translúcido (#ffffff00).\n• No Desktop / Navegador: Clique Direito do Mouse."
+              text: root.sideProfileSummary(root.sideProfile) + ((root.xoppRunning || root.rnoteRunning) ? "\n\n💡 Note-taking app is open in background. Restart the app to reload the selected profile." : "")
               color: root.dim
               font.family: root.fontFamily
               font.pixelSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
@@ -502,7 +666,7 @@ Panel {
         }
 
         PanelSeparator { width: parent.width }
-        PanelSectionHeader { width: parent.width; text: "FERRAMENTAS RÁPIDAS" }
+        PanelSectionHeader { width: parent.width; text: "QUICK TOOLS" }
 
         Grid {
           width: parent.width
@@ -516,7 +680,7 @@ Panel {
             fontFamily: root.fontFamily
             fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
             text: "󰏬  Xournal++"
-            tooltipText: "Abrir o aplicativo de anotações Xournal++"
+            tooltipText: "Open Xournal++ note-taking application"
             onClicked: root.triggerAction("xournalpp")
           }
 
@@ -526,7 +690,7 @@ Panel {
             fontFamily: root.fontFamily
             fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
             text: "󰕚  Rnote"
-            tooltipText: "Abrir o aplicativo de desenho vetorial Rnote"
+            tooltipText: "Open Rnote vector sketching application"
             onClicked: root.triggerAction("rnote")
           }
 
@@ -535,8 +699,8 @@ Panel {
             bordered: true
             fontFamily: root.fontFamily
             fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
-            text: "󰴑  Captura OCR"
-            tooltipText: "Extrair texto da tela diretamente para a área de transferência"
+            text: "󰴑  Text OCR"
+            tooltipText: "Extract text from screen area directly to clipboard"
             onClicked: root.triggerAction("ocr")
           }
 
@@ -546,12 +710,12 @@ Panel {
             fontFamily: root.fontFamily
             fontSize: (Style.font && Style.font.caption) ? Style.font.caption : 11
             text: "󰹑  Screenshot"
-            tooltipText: "Capturar região da tela e copiar para a área de transferência"
+            tooltipText: "Capture screen region and copy to clipboard"
             onClicked: root.triggerAction("screenshot_region")
-          }
           }
         }
       }
     }
   }
+}
 }
