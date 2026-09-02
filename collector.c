@@ -37,12 +37,23 @@ static long read_long(const char *path, long fallback) {
 
 static void json_escape(const char *in, char *out, size_t out_sz) {
     size_t j = 0;
-    for (size_t i = 0; in[i] && j + 2 < out_sz; i++) {
-        if (in[i] == '"' || in[i] == '\\') {
-            out[j++] = '\\';
-            out[j++] = in[i];
-        } else if ((unsigned char)in[i] >= 32) {
-            out[j++] = in[i];
+    if (out_sz == 0) return;
+    for (size_t i = 0; in[i] && j + 6 < out_sz; i++) {
+        unsigned char c = (unsigned char)in[i];
+        if (c == '"') {
+            out[j++] = '\\'; out[j++] = '"';
+        } else if (c == '\\') {
+            out[j++] = '\\'; out[j++] = '\\';
+        } else if (c == '\n') {
+            out[j++] = '\\'; out[j++] = 'n';
+        } else if (c == '\r') {
+            out[j++] = '\\'; out[j++] = 'r';
+        } else if (c == '\t') {
+            out[j++] = '\\'; out[j++] = 't';
+        } else if (c >= 32) {
+            out[j++] = (char)c;
+        } else {
+            j += snprintf(&out[j], out_sz - j, "\\u%04x", c);
         }
     }
     out[j] = '\0';
@@ -211,8 +222,17 @@ static void collect_and_print(void) {
     }
 
     char esc_status[128], esc_model[256];
+    char esc_single[128], esc_double[128], esc_long[128];
+    char esc_side[128], esc_pressure[128], esc_output[128];
+
     json_escape(status, esc_status, sizeof(esc_status));
     json_escape(model, esc_model, sizeof(esc_model));
+    json_escape(single_act, esc_single, sizeof(esc_single));
+    json_escape(double_act, esc_double, sizeof(esc_double));
+    json_escape(long_act, esc_long, sizeof(esc_long));
+    json_escape(side_profile, esc_side, sizeof(esc_side));
+    json_escape(pressure_profile, esc_pressure, sizeof(esc_pressure));
+    json_escape(output_target, esc_output, sizeof(esc_output));
 
     bool xopp_running = is_process_running("xournalpp");
     bool rnote_running = is_process_running("rnote");
@@ -230,12 +250,12 @@ static void collect_and_print(void) {
            is_touchscreen_enabled() ? "true" : "false",
            xopp_running ? "true" : "false",
            rnote_running ? "true" : "false",
-           side_profile,
-           pressure_profile,
-           output_target,
-           single_act,
-           double_act,
-           long_act);
+           esc_side,
+           esc_pressure,
+           esc_output,
+           esc_single,
+           esc_double,
+           esc_long);
     fflush(stdout);
 }
 

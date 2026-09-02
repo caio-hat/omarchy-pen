@@ -51,27 +51,24 @@ Comprehensive control center, real-time battery telemetry, and full active stylu
 
 ## 🛠️ Installation & Setup
 
-### 1. Clone into Omarchy Plugins Directory
-```bash
-git clone https://github.com/caio-hat/omarchy-pen.git ~/.config/omarchy/plugins/caiohat.pen
-```
+### Install via Omarchy (Recommended once listed)
+Search for **Active Pen & Stylus** (`caiohat.pen`) in the Omarchy Marketplace.
 
-### 2. Build Native C Collector Binaries
-```bash
-cd ~/.config/omarchy/plugins/caiohat.pen
-make
-```
-
-### 3. Sync Utilities to `$PATH`
-```bash
-cp bin/omarchy-pen-action ~/.local/bin/omarchy-pen-action
-chmod +x ~/.local/bin/omarchy-pen-action
-```
-
-### 4. Restart Omarchy Shell
-```bash
-omarchy restart shell
-```
+### Manual Setup
+1. Copy or link this repository to `~/.config/omarchy/plugins/caiohat.pen`.
+2. Compile the native C telemetry collector:
+   ```bash
+   cd ~/.config/omarchy/plugins/caiohat.pen && make
+   ```
+3. Place the action dispatcher into your user binary path:
+   ```bash
+   cp bin/omarchy-pen-action ~/.local/bin/omarchy-pen-action
+   chmod +x ~/.local/bin/omarchy-pen-action
+   ```
+4. Restart the Omarchy Shell:
+   ```bash
+   omarchy restart shell
+   ```
 
 ---
 
