@@ -19,6 +19,7 @@ Item {
   Text {
     id: labelText
     anchors.left: parent.left
+    textFormat: Text.PlainText
     text: root.label
     color: root.dim
     font.family: root.fontFamily
@@ -27,6 +28,7 @@ Item {
 
   Text {
     anchors.right: parent.right
+    textFormat: Text.PlainText
     text: root.valueText
     color: root.fillColor
     font.family: root.fontFamily

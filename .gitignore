@@ -5,4 +5,7 @@ tools/pen-debugger
 *.o
 *.log
 .DS_Store
+AGENTS.md
+CLAUDE.md
+
 

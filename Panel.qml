@@ -30,7 +30,7 @@ Panel {
   readonly property color rail: Util.alpha(foreground, 0.18)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
-  readonly property string actionBin: "omarchy-pen-action"
+  readonly property string actionBin: "\"" + decodeURIComponent(String(Qt.resolvedUrl("bin/omarchy-pen-action")).replace("file://", "")) + "\""
 
   // --- Dispositivo Bluetooth Ativo ---------------------------------------
   readonly property var devices: (typeof Bluetooth !== "undefined" && Bluetooth && Bluetooth.devices) ? Bluetooth.devices.values : []
@@ -95,26 +95,7 @@ Panel {
   readonly property string pressureProfile: penData.pressure_profile || "medium"
   readonly property string outputTarget: penData.output_target || "eDP-1"
 
-  function setSideProfile(p) {
-    run(actionBin + " set-side-profile " + p)
-    var updated = Object.assign({}, penData)
-    updated.side_profile = p
-    penData = updated
-  }
 
-  function setPressureProfile(p) {
-    run(actionBin + " set-pressure " + p)
-    var updated = Object.assign({}, penData)
-    updated.pressure_profile = p
-    penData = updated
-  }
-
-  function setOutputTarget(t) {
-    run(actionBin + " set-output " + t)
-    var updated = Object.assign({}, penData)
-    updated.output_target = t
-    penData = updated
-  }
 
   readonly property bool xoppRunning: penData.xopp_running === true
   readonly property bool rnoteRunning: penData.rnote_running === true
@@ -154,7 +135,16 @@ Panel {
     return { id: actId, icon: "󰘚", label: actId || "None" }
   }
 
+  readonly property var validActions: ["xournalpp", "rnote", "ocr", "screenshot_region", "screenshot_smart", "screenshot_fullscreen", "toggle_touch", "menu", "calculator"]
+  readonly property var validSlots: ["single", "double", "long"]
+  readonly property var validProfiles: ["study", "art", "productivity", "presentation"]
+  readonly property var validPressures: ["soft", "medium", "firm"]
+  readonly property var validOutputs: ["eDP-1", "all", "auto"]
+
+  function run(cmd) { if (bar) bar.run(cmd) }
+
   function setAction(slot, actId) {
+    if (validSlots.indexOf(slot) === -1 || validActions.indexOf(actId) === -1) return
     run(actionBin + " set " + slot + " " + actId)
     var updated = Object.assign({}, actions)
     updated[slot] = actId
@@ -162,11 +152,32 @@ Panel {
     editingSlot = ""
   }
 
-  function run(cmd) { if (bar) bar.run(cmd) }
-
   function triggerAction(actId) {
+    if (validActions.indexOf(actId) === -1) return
     run(actionBin + " trigger " + actId)
   }
+
+  function setSideProfile(prof) {
+    if (validProfiles.indexOf(prof) === -1) return
+    run(actionBin + " set-side-profile " + prof)
+    penData.side_profile = prof
+  }
+
+  function setPressureProfile(lvl) {
+    if (validPressures.indexOf(lvl) === -1) return
+    run(actionBin + " set-pressure " + lvl)
+    penData.pressure_profile = lvl
+  }
+
+  function setPressure(lvl) { setPressureProfile(lvl) }
+
+  function setOutputTarget(tgt) {
+    if (validOutputs.indexOf(tgt) === -1 && !/^[a-zA-Z0-9_-]{1,32}$/.test(tgt)) return
+    run(actionBin + " set-output " + tgt)
+    penData.output_target = tgt
+  }
+
+  function setOutput(tgt) { setOutputTarget(tgt) }
 
   function toggleTouchscreen() {
     pendingTouch = !touchscreenOn
@@ -183,8 +194,13 @@ Panel {
       splitMarker: "\n"
       onRead: function(line) {
         if (!line || line.trim() === "") return
+        if (line.length > 4096) return // Bounded producer line limit
         try {
           var parsed = JSON.parse(line.trim())
+          if (typeof parsed !== "object" || parsed === null) return
+          if (typeof parsed.present !== "boolean") return
+          if (typeof parsed.capacity !== "number") return
+
           root.penData = parsed
           root.hasData = true
           if (root.pendingTouch !== undefined && parsed.touchscreen === root.pendingTouch) {
@@ -202,6 +218,13 @@ Panel {
     interval: 3000
     repeat: false
     onTriggered: { if (!collectorProc.running) collectorProc.running = true }
+  }
+
+  Component.onDestruction: {
+    restartTimer.stop()
+    if (collectorProc.running) {
+      collectorProc.running = false
+    }
   }
 
   IpcHandler {
@@ -296,6 +319,7 @@ Panel {
             Text {
               width: parent.width
               elide: Text.ElideRight
+              textFormat: Text.PlainText
               text: root.penData.model || "Active Stylus / Wacom AES"
               color: root.foreground
               font.family: root.fontFamily
@@ -305,6 +329,7 @@ Panel {
             Text {
               width: parent.width
               elide: Text.ElideRight
+              textFormat: Text.PlainText
               text: root.penCapacity >= 0
                 ? ("Active Digitizer · " + (root.btConnected ? "󰂱 Bluetooth Paired" : "󰂲 BLE Standby"))
                 : "Stylus out of range"
@@ -318,6 +343,7 @@ Panel {
             id: heroBattery
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: root.penCapacity >= 0 ? (root.penCapacity + "%") : "--"
             color: root.penLow ? root.urgent : root.foreground
             font.family: root.fontFamily
@@ -494,6 +520,7 @@ Panel {
                 id: slotTitleText
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
                 text: slotDelegate.currentSlotName + " (" + slotDelegate.currentSlotSub + "):"
                 color: root.dim
                 font.family: root.fontFamily
@@ -657,6 +684,7 @@ Panel {
             Text {
               width: parent.width
               wrapMode: Text.WordWrap
+              textFormat: Text.PlainText
               text: root.sideProfileSummary(root.sideProfile) + ((root.xoppRunning || root.rnoteRunning) ? "\n\n💡 Note-taking app is open in background. Restart the app to reload the selected profile." : "")
               color: root.dim
               font.family: root.fontFamily

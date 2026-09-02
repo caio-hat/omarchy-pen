@@ -1,12 +1,25 @@
 #!/usr/bin/env bash
-# omarchy-pen-action: Hardened action dispatcher and configuration manager for Active Stylus & Wacom Pens
+# omarchy-pen-action: Hardened descriptor-relative action dispatcher & configuration manager
 
 set -euo pipefail
 
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy"
-CONFIG_FILE="$CONFIG_DIR/pen-actions.json"
+# Ensure private runtime directory (0700) for debounce & temporary operations
+RUNTIME_BASE="${XDG_RUNTIME_DIR:-/tmp}"
+RUNTIME_DIR="$RUNTIME_BASE/omarchy-pen-$UID"
 
-# Whitelisted action identifiers
+if [[ -L "$RUNTIME_DIR" ]] || ( [[ -e "$RUNTIME_DIR" ]] && [[ "$(stat -c '%u' "$RUNTIME_DIR" 2>/dev/null || echo -1)" != "$UID" ]] ); then
+  RUNTIME_DIR=$(mktemp -d -t "omarchy-pen-$UID-XXXXXX")
+  chmod 0700 "$RUNTIME_DIR" 2>/dev/null || true
+elif [[ ! -d "$RUNTIME_DIR" ]]; then
+  if ! mkdir -m 0700 "$RUNTIME_DIR" 2>/dev/null; then
+    RUNTIME_DIR=$(mktemp -d -t "omarchy-pen-$UID-XXXXXX")
+    chmod 0700 "$RUNTIME_DIR" 2>/dev/null || true
+  fi
+else
+  chmod 0700 "$RUNTIME_DIR" 2>/dev/null || true
+fi
+
+# Whitelisted action identifiers and parameters
 readonly VALID_ACTIONS=("xournalpp" "rnote" "ocr" "screenshot_region" "screenshot_smart" "screenshot_fullscreen" "toggle_touch" "menu" "calculator")
 readonly VALID_SLOTS=("single" "double" "long")
 readonly VALID_SIDE_PROFILES=("study" "art" "productivity" "presentation")
@@ -20,119 +33,402 @@ is_valid_in_array() {
   return 1
 }
 
-safe_json_config_op() {
-  local op="$1"; shift
-  python3 - "$op" "$CONFIG_FILE" "$@" << 'EOF'
-import sys, os, json, tempfile
+# --- Core Python Hardened Transaction Engine --------------------------------
+run_python_engine() {
+  python3 - "$@" << 'EOF'
+import sys, os, stat, json, tempfile, subprocess, re
+import xml.etree.ElementTree as ET
 
-def safe_atomic_write(file_path, content_bytes):
-    parent_dir = os.path.dirname(file_path)
-    os.makedirs(parent_dir, exist_ok=True)
-    
-    # Symlink and ownership checks if file exists
-    if os.path.exists(file_path):
-        if os.path.islink(file_path):
-            raise PermissionError(f"Refusing to write through symlink: {file_path}")
-        stat = os.stat(file_path)
-        if stat.st_uid != os.getuid():
-            raise PermissionError(f"File owner mismatch: {file_path}")
-        # Create backup
-        bak_path = f"{file_path}.bak"
+MAX_JSON_BYTES = 64 * 1024       # 64 KB
+MAX_XML_BYTES = 512 * 1024       # 512 KB
+MAX_LUA_BYTES = 256 * 1024       # 256 KB
+MAX_GSETTINGS_BYTES = 256 * 1024 # 256 KB
+
+def safe_atomic_file_write(target_path, new_bytes, max_read_bytes=1024*1024):
+    """
+    Descriptor-relative, symlink-safe, atomic file replacement with automatic rollback.
+    """
+    target_path = os.path.abspath(target_path)
+    parent_dir = os.path.dirname(target_path)
+    file_name = os.path.basename(target_path)
+
+    if not os.path.exists(parent_dir):
+        os.makedirs(parent_dir, mode=0o700, exist_ok=True)
+
+    parent_stat = os.stat(parent_dir)
+    if parent_stat.st_uid != os.getuid():
+        raise PermissionError(f"Parent directory {parent_dir} not owned by current UID {os.getuid()}")
+    if os.path.islink(parent_dir):
+        raise PermissionError(f"Parent directory {parent_dir} is a symlink")
+
+    parent_fd = os.open(parent_dir, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW)
+    try:
+        if os.fstat(parent_fd).st_uid != os.getuid():
+            raise PermissionError(f"Parent directory descriptor {parent_dir} not owned by UID {os.getuid()}")
+        original_bytes = None
+        original_mode = 0o600
+        replaced = False
+
         try:
-            with open(file_path, "rb") as src, open(bak_path, "wb") as dst:
-                dst.write(src.read())
+            file_stat = os.stat(file_name, dir_fd=parent_fd, follow_symlinks=False)
+            if not stat.S_ISREG(file_stat.st_mode):
+                raise ValueError(f"{target_path} is not a regular file")
+            if file_stat.st_uid != os.getuid():
+                raise PermissionError(f"{target_path} not owned by current UID")
+            if file_stat.st_nlink > 1:
+                raise ValueError(f"{target_path} has hard links (nlink={file_stat.st_nlink})")
+            original_mode = file_stat.st_mode & 0o777
+
+            src_fd = os.open(file_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=parent_fd)
+            try:
+                original_bytes = os.read(src_fd, max_read_bytes + 1)
+                if len(original_bytes) > max_read_bytes:
+                    raise ValueError(f"{target_path} exceeds maximum limit of {max_read_bytes} bytes")
+            finally:
+                os.close(src_fd)
+        except FileNotFoundError:
+            pass
+
+        prefix = f".{file_name}.tmp_"
+        tmp_fd, tmp_name = tempfile.mkstemp(prefix=prefix, dir=parent_dir)
+        try:
+            os.chmod(tmp_name, original_mode if original_mode else 0o600)
+            os.write(tmp_fd, new_bytes)
+            os.fdatasync(tmp_fd)
+            os.close(tmp_fd)
+            tmp_fd = -1
+
+            os.replace(tmp_name, target_path)
+            replaced = True
+            try:
+                os.fsync(parent_fd)
+            except OSError:
+                pass
+        except Exception as ex:
+            if tmp_fd >= 0:
+                try: os.close(tmp_fd)
+                except Exception: pass
+            if os.path.exists(tmp_name):
+                try: os.unlink(tmp_name)
+                except Exception: pass
+            # Only rollback if replacement actually occurred and original bytes were captured
+            if replaced and original_bytes is not None:
+                try:
+                    rb_fd = os.open(file_name, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC, original_mode, dir_fd=parent_fd)
+                    os.write(rb_fd, original_bytes)
+                    os.fdatasync(rb_fd)
+                    os.close(rb_fd)
+                except Exception:
+                    pass
+            raise ex
+    finally:
+        os.close(parent_fd)
+
+def read_bounded_file(path, max_bytes):
+    path = os.path.abspath(path)
+    if not os.path.exists(path) or os.path.islink(path):
+        return None
+    st = os.stat(path)
+    if st.st_uid != os.getuid() or not stat.S_ISREG(st.st_mode):
+        return None
+    if st.st_size > max_bytes:
+        return None
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        data = os.read(fd, max_bytes + 1)
+        if len(data) > max_bytes:
+            return None
+        return data
+    finally:
+        os.close(fd)
+
+op = sys.argv[1]
+
+# 1. Config operations for pen-actions.json
+if op in ["config-get", "config-set", "config-init"]:
+    cfg_dir = os.path.expanduser("~/.config/omarchy")
+    cfg_file = os.path.join(cfg_dir, "pen-actions.json")
+
+    defaults = {
+        "single": "xournalpp",
+        "double": "screenshot_region",
+        "long": "ocr",
+        "side_profile": "study",
+        "pressure_profile": "medium",
+        "output_target": "eDP-1",
+        "last_battery": -1
+    }
+
+    raw = read_bounded_file(cfg_file, MAX_JSON_BYTES)
+    data = defaults.copy()
+    if raw:
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+            if isinstance(parsed, dict):
+                for k in defaults.keys():
+                    if k in parsed:
+                        data[k] = parsed[k]
         except Exception:
             pass
 
-    # Atomic write to temporary file in same directory
-    fd, tmp_path = tempfile.mkstemp(prefix=".pen_cfg_", dir=parent_dir)
+    if op == "config-init":
+        if not os.path.exists(cfg_file):
+            content = json.dumps(data, indent=2, sort_keys=True).encode("utf-8") + b"\n"
+            safe_atomic_file_write(cfg_file, content, MAX_JSON_BYTES)
+
+    elif op == "config-get":
+        key = sys.argv[2]
+        val = data.get(key, "")
+        print(val if isinstance(val, str) else json.dumps(val))
+
+    elif op == "config-set":
+        key = sys.argv[2]
+        val = sys.argv[3]
+        if key in ["single", "double", "long"]:
+            if val in ["xournalpp", "rnote", "ocr", "screenshot_region", "screenshot_smart", "screenshot_fullscreen", "toggle_touch", "menu", "calculator"]:
+                data[key] = val
+        elif key == "side_profile" and val in ["study", "art", "productivity", "presentation"]:
+            data[key] = val
+        elif key == "pressure_profile" and val in ["soft", "medium", "firm"]:
+            data[key] = val
+        elif key == "output_target" and re.match(r'^[a-zA-Z0-9_-]{1,32}$', val):
+            data[key] = val
+        elif key == "last_battery":
+            try:
+                b = int(val)
+                if -1 <= b <= 100:
+                    data[key] = b
+            except ValueError:
+                pass
+
+        content = json.dumps(data, indent=2, sort_keys=True).encode("utf-8") + b"\n"
+        safe_atomic_file_write(cfg_file, content, MAX_JSON_BYTES)
+
+# 2. Side Profile Synchronization (Xournal++ & Rnote)
+elif op == "sync-side-profile":
+    profile = sys.argv[2]
+    if profile not in ["study", "art", "productivity", "presentation"]:
+        sys.exit(1)
+
+    # 2.1 Xournal++ XML update
+    xopp_path = os.path.expanduser("~/.config/xournalpp/settings.xml")
+    xml_raw = read_bounded_file(xopp_path, MAX_XML_BYTES)
+    if xml_raw:
+        try:
+            root = ET.fromstring(xml_raw.decode("utf-8"))
+            btn_cfg = root.find("./data[@name='buttonConfig']")
+            if btn_cfg is not None:
+                for btn in btn_cfg.findall("data"):
+                    bname = btn.get("name")
+                    if bname == "stylus":
+                        btn.clear()
+                        btn.set("name", "stylus")
+                        if profile == "study":
+                            ET.SubElement(btn, "attribute", {"name": "color", "type": "hex", "value": "ffffff00"})
+                            ET.SubElement(btn, "attribute", {"name": "drawingType", "type": "string", "value": "default"})
+                            ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
+                            ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "highlighter"})
+                        elif profile == "art":
+                            ET.SubElement(btn, "attribute", {"name": "drawingType", "type": "string", "value": "default"})
+                            ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
+                            ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "selectRect"})
+                        elif profile == "productivity":
+                            ET.SubElement(btn, "attribute", {"name": "drawingType", "type": "string", "value": "default"})
+                            ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
+                            ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "hand"})
+                        elif profile == "presentation":
+                            ET.SubElement(btn, "attribute", {"name": "color", "type": "hex", "value": "ffff0000"})
+                            ET.SubElement(btn, "attribute", {"name": "drawingType", "type": "string", "value": "default"})
+                            ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
+                            ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "laserPointerPen"})
+                    elif bname == "stylus2":
+                        btn.clear()
+                        btn.set("name", "stylus2")
+                        if profile == "presentation":
+                            ET.SubElement(btn, "attribute", {"name": "color", "type": "hex", "value": "ffffff00"})
+                            ET.SubElement(btn, "attribute", {"name": "drawingType", "type": "string", "value": "default"})
+                            ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
+                            ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "highlighter"})
+                        else:
+                            ET.SubElement(btn, "attribute", {"name": "eraserMode", "type": "string", "value": "default"})
+                            ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
+                            ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "eraser"})
+                    elif bname == "eraser":
+                        btn.clear()
+                        btn.set("name", "eraser")
+                        ET.SubElement(btn, "attribute", {"name": "eraserMode", "type": "string", "value": "default"})
+                        ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
+                        ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "eraser"})
+
+                ET.indent(root, space="  ", level=0)
+                new_xml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+                safe_atomic_file_write(xopp_path, new_xml, MAX_XML_BYTES)
+        except Exception:
+            pass
+
+    # 2.2 Rnote GSettings update
     try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(content_bytes)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_path, file_path)
-    except Exception:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
-        raise
+        raw_gs = subprocess.check_output(
+            ["gsettings", "get", "com.github.flxzt.rnote", "engine-config"],
+            stderr=subprocess.DEVNULL,
+            timeout=3.0
+        ).decode("utf-8", errors="ignore").strip()
 
-op = sys.argv[1]
-cfg_path = sys.argv[2]
+        if raw_gs.startswith("'") and raw_gs.endswith("'"):
+            raw_gs = raw_gs[1:-1]
 
-data = {
-    "single": "xournalpp",
-    "double": "screenshot_region",
-    "long": "ocr",
-    "side_profile": "study",
-    "pressure_profile": "medium",
-    "output_target": "eDP-1"
-}
+        if len(raw_gs) <= MAX_GSETTINGS_BYTES:
+            gs_data = json.loads(raw_gs)
+            if isinstance(gs_data, dict) and "pens_config" in gs_data and "shortcuts" in gs_data["pens_config"]:
+                sc = gs_data["pens_config"]["shortcuts"]
+                if profile == "study":
+                    sc["stylus_primary_button"] = {"change_pen_style": {"style": "eraser", "mode": "temporary"}}
+                    sc["stylus_secondary_button"] = {"change_pen_style": {"style": "brush", "mode": "temporary"}}
+                    sc["mouse_secondary_button"] = {"change_pen_style": {"style": "brush", "mode": "temporary"}}
+                elif profile == "art":
+                    sc["stylus_primary_button"] = {"change_pen_style": {"style": "eraser", "mode": "temporary"}}
+                    sc["stylus_secondary_button"] = {"change_pen_style": {"style": "selector", "mode": "temporary"}}
+                    sc["mouse_secondary_button"] = {"change_pen_style": {"style": "selector", "mode": "temporary"}}
+                elif profile == "productivity":
+                    sc["stylus_primary_button"] = {"change_pen_style": {"style": "tools", "mode": "temporary"}}
+                    sc["stylus_secondary_button"] = {"change_pen_style": {"style": "selector", "mode": "temporary"}}
+                    sc["mouse_secondary_button"] = {"change_pen_style": {"style": "selector", "mode": "temporary"}}
+                elif profile == "presentation":
+                    sc["stylus_primary_button"] = {"change_pen_style": {"style": "shaper", "mode": "temporary"}}
+                    sc["stylus_secondary_button"] = {"change_pen_style": {"style": "tools", "mode": "temporary"}}
+                    sc["mouse_secondary_button"] = {"change_pen_style": {"style": "tools", "mode": "temporary"}}
 
-if os.path.exists(cfg_path) and not os.path.islink(cfg_path):
-    try:
-        with open(cfg_path, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
-            if isinstance(loaded, dict):
-                data.update(loaded)
+                new_json = json.dumps(gs_data)
+                subprocess.run(
+                    ["gsettings", "set", "com.github.flxzt.rnote", "engine-config", new_json],
+                    check=False,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3.0
+                )
     except Exception:
         pass
 
-if op == "get":
-    key = sys.argv[3]
-    val = data.get(key, "")
-    print(val if isinstance(val, str) else json.dumps(val))
+# 3. Pressure Curve Synchronization
+elif op == "sync-pressure":
+    level = sys.argv[2]
+    if level not in ["soft", "medium", "firm"]:
+        sys.exit(1)
 
-elif op == "set":
-    key = sys.argv[3]
-    val = sys.argv[4]
-    
-    # Type validation
-    if key in ["single", "double", "long", "side_profile", "pressure_profile", "output_target"]:
-        data[key] = str(val)
-    elif key == "last_battery":
+    # 3.1 Xournal++ XML update
+    xopp_path = os.path.expanduser("~/.config/xournalpp/settings.xml")
+    xml_raw = read_bounded_file(xopp_path, MAX_XML_BYTES)
+    if xml_raw:
         try:
-            b_num = int(val)
-            if 0 <= b_num <= 100 or b_num == -1:
-                data[key] = b_num
-        except ValueError:
-            pass
-            
-    content = json.dumps(data, indent=2, sort_keys=True).encode("utf-8") + b"\n"
-    safe_atomic_write(cfg_path, content)
+            root = ET.fromstring(xml_raw.decode("utf-8"))
+            mult, min_p = "1.0", "0.05"
+            if level == "soft": mult, min_p = "1.8", "0.01"
+            elif level == "firm": mult, min_p = "0.5", "0.15"
 
-elif op == "init":
-    if not os.path.exists(cfg_path):
-        content = json.dumps(data, indent=2, sort_keys=True).encode("utf-8") + b"\n"
-        safe_atomic_write(cfg_path, content)
+            for prop in root.findall("property"):
+                pname = prop.get("name")
+                if pname == "pressureMultiplier":
+                    prop.set("value", mult)
+                elif pname == "minimumPressure":
+                    prop.set("value", min_p)
+
+            ET.indent(root, space="  ", level=0)
+            new_xml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+            safe_atomic_file_write(xopp_path, new_xml, MAX_XML_BYTES)
+        except Exception:
+            pass
+
+    # 3.2 Rnote GSettings update
+    try:
+        raw_gs = subprocess.check_output(
+            ["gsettings", "get", "com.github.flxzt.rnote", "engine-config"],
+            stderr=subprocess.DEVNULL,
+            timeout=3.0
+        ).decode("utf-8", errors="ignore").strip()
+
+        if raw_gs.startswith("'") and raw_gs.endswith("'"):
+            raw_gs = raw_gs[1:-1]
+
+        if len(raw_gs) <= MAX_GSETTINGS_BYTES:
+            gs_data = json.loads(raw_gs)
+            pcurve, swidth = "linear", 2.0
+            if level == "soft": pcurve, swidth = "sqrt", 3.0
+            elif level == "firm": pcurve, swidth = "quadratic", 1.5
+
+            if isinstance(gs_data, dict) and "pens_config" in gs_data and "brush_config" in gs_data["pens_config"]:
+                bc = gs_data["pens_config"]["brush_config"]
+                for opt_key in ["solid_options", "marker_options", "textured_options"]:
+                    if opt_key in bc:
+                        bc[opt_key]["pressure_curve"] = pcurve
+                        if opt_key == "solid_options":
+                            bc[opt_key]["stroke_width"] = swidth
+
+                subprocess.run(["gsettings", "set", "com.github.flxzt.rnote", "brush-width-1", str(swidth)], check=False, stderr=subprocess.DEVNULL, timeout=3.0)
+                new_json = json.dumps(gs_data)
+                subprocess.run(["gsettings", "set", "com.github.flxzt.rnote", "engine-config", new_json], check=False, stderr=subprocess.DEVNULL, timeout=3.0)
+    except Exception:
+        pass
+
+# 4. Hyprland Display Mapping update
+elif op == "sync-hyprland-output":
+    target = sys.argv[2]
+    if not re.match(r'^[a-zA-Z0-9_-]{1,32}$', target):
+        sys.exit(1)
+
+    out_val = target
+    if target == "auto":
+        try:
+            monitors_raw = subprocess.check_output(["hyprctl", "monitors", "-j"], stderr=subprocess.DEVNULL, timeout=3.0)
+            monitors = json.loads(monitors_raw.decode("utf-8"))
+            if isinstance(monitors, list) and len(monitors) > 0:
+                out_val = monitors[0].get("name", "eDP-1")
+            else:
+                out_val = "eDP-1"
+        except Exception:
+            out_val = "eDP-1"
+    elif target == "all":
+        out_val = ""
+
+    input_lua = os.path.expanduser("~/.config/hypr/input.lua")
+    lua_raw = read_bounded_file(input_lua, MAX_LUA_BYTES)
+    if lua_raw:
+        try:
+            content = lua_raw.decode("utf-8")
+            content = re.sub(r'(tablet\s*=\s*\{[^}]*output\s*=\s*\")[^\"]*(\"[^}]*\})', r'\g<1>' + out_val + r'\g<2>', content)
+            content = re.sub(r'(touchdevice\s*=\s*\{[^}]*output\s*=\s*\")[^\"]*(\"[^}]*\})', r'\g<1>' + out_val + r'\g<2>', content)
+            safe_atomic_file_write(input_lua, content.encode("utf-8"), MAX_LUA_BYTES)
+            subprocess.run(["hyprctl", "reload"], check=False, stderr=subprocess.DEVNULL, timeout=3.0)
+        except Exception:
+            pass
 EOF
 }
 
-# Ensure configuration exists safely
-safe_json_config_op "init"
+# Ensure configuration initialized safely
+run_python_engine "config-init"
 
 get_action() {
   local slot="$1"
-  safe_json_config_op "get" "$slot"
+  run_python_engine "config-get" "$slot"
 }
 
 set_action() {
   local slot="$1"
   local val="$2"
-  safe_json_config_op "set" "$slot" "$val"
+  run_python_engine "config-set" "$slot" "$val"
 }
 
 execute_action_name() {
   local act="$1"
   local slot="${2:-}"
 
-  # 400ms debounce
+  # Safe descriptor-level debounce inside verified 0700 runtime dir
   if [[ -n "$slot" ]]; then
     local now last_file last diff
     now=$(date +%s%N 2>/dev/null | cut -b1-13 || date +%s)
-    last_file="/tmp/omarchy-pen-last-${slot}"
+    last_file="$RUNTIME_DIR/last_${slot}"
     last=0
-    [[ -f "$last_file" ]] && last=$(cat "$last_file" 2>/dev/null || echo 0)
+    if [[ -f "$last_file" && ! -L "$last_file" ]]; then
+      last=$(cat "$last_file" 2>/dev/null || echo 0)
+    fi
     diff=$(( now - last ))
     if (( diff < 400 && diff >= 0 )); then
       exit 0
@@ -207,7 +503,7 @@ execute_action_name() {
       fi
       ;;
     *)
-      echo "Error: Unknown action '$act'" >&2
+      echo "Error: Unknown or unauthorized action '$act'" >&2
       exit 1
       ;;
   esac
@@ -234,122 +530,7 @@ set_side_profile() {
   fi
 
   set_action "side_profile" "$profile"
-
-  python3 - "$profile" << 'EOF'
-import sys, os, json, subprocess, tempfile
-import xml.etree.ElementTree as ET
-
-def safe_atomic_write(file_path, content_bytes):
-    parent_dir = os.path.dirname(file_path)
-    if os.path.exists(file_path):
-        if os.path.islink(file_path):
-            return
-        if os.stat(file_path).st_uid != os.getuid():
-            return
-        bak_path = f"{file_path}.bak"
-        try:
-            with open(file_path, "rb") as src, open(bak_path, "wb") as dst:
-                dst.write(src.read())
-        except Exception:
-            pass
-
-    fd, tmp_path = tempfile.mkstemp(prefix=".xopp_cfg_", dir=parent_dir)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(content_bytes)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_path, file_path)
-    except Exception:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
-
-profile = sys.argv[1]
-
-# 1. Update Xournal++ settings.xml safely
-xopp_path = os.path.expanduser("~/.config/xournalpp/settings.xml")
-if os.path.exists(xopp_path) and not os.path.islink(xopp_path):
-    try:
-        tree = ET.parse(xopp_path)
-        root = tree.getroot()
-        btn_cfg = root.find("./data[@name='buttonConfig']")
-        if btn_cfg is not None:
-            for btn in btn_cfg.findall("data"):
-                bname = btn.get("name")
-                if bname == "stylus":
-                    btn.clear()
-                    btn.set("name", "stylus")
-                    if profile == "study":
-                        ET.SubElement(btn, "attribute", {"name": "color", "type": "hex", "value": "ffffff00"})
-                        ET.SubElement(btn, "attribute", {"name": "drawingType", "type": "string", "value": "default"})
-                        ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
-                        ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "highlighter"})
-                    elif profile == "art":
-                        ET.SubElement(btn, "attribute", {"name": "drawingType", "type": "string", "value": "default"})
-                        ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
-                        ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "selectRect"})
-                    elif profile == "productivity":
-                        ET.SubElement(btn, "attribute", {"name": "drawingType", "type": "string", "value": "default"})
-                        ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
-                        ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "hand"})
-                    elif profile == "presentation":
-                        ET.SubElement(btn, "attribute", {"name": "color", "type": "hex", "value": "ffff0000"})
-                        ET.SubElement(btn, "attribute", {"name": "drawingType", "type": "string", "value": "default"})
-                        ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
-                        ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "laserPointerPen"})
-                elif bname == "stylus2":
-                    btn.clear()
-                    btn.set("name", "stylus2")
-                    if profile == "presentation":
-                        ET.SubElement(btn, "attribute", {"name": "color", "type": "hex", "value": "ffffff00"})
-                        ET.SubElement(btn, "attribute", {"name": "drawingType", "type": "string", "value": "default"})
-                        ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
-                        ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "highlighter"})
-                    else:
-                        ET.SubElement(btn, "attribute", {"name": "eraserMode", "type": "string", "value": "default"})
-                        ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
-                        ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "eraser"})
-                elif bname == "eraser":
-                    btn.clear()
-                    btn.set("name", "eraser")
-                    ET.SubElement(btn, "attribute", {"name": "eraserMode", "type": "string", "value": "default"})
-                    ET.SubElement(btn, "attribute", {"name": "size", "type": "string", "value": "medium"})
-                    ET.SubElement(btn, "attribute", {"name": "tool", "type": "string", "value": "eraser"})
-            ET.indent(tree, space="  ", level=0)
-            xml_data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-            safe_atomic_write(xopp_path, xml_data)
-    except Exception:
-        pass
-
-# 2. Update Rnote engine-config via GSettings
-try:
-    raw = subprocess.check_output(["gsettings", "get", "com.github.flxzt.rnote", "engine-config"], stderr=subprocess.DEVNULL).decode("utf-8").strip()
-    if raw.startswith("'") and raw.endswith("'"):
-        raw = raw[1:-1]
-    data = json.loads(raw)
-    if isinstance(data, dict) and "pens_config" in data and "shortcuts" in data["pens_config"]:
-        sc = data["pens_config"]["shortcuts"]
-        if profile == "study":
-            sc["stylus_primary_button"] = {"change_pen_style": {"style": "eraser", "mode": "temporary"}}
-            sc["stylus_secondary_button"] = {"change_pen_style": {"style": "brush", "mode": "temporary"}}
-            sc["mouse_secondary_button"] = {"change_pen_style": {"style": "brush", "mode": "temporary"}}
-        elif profile == "art":
-            sc["stylus_primary_button"] = {"change_pen_style": {"style": "eraser", "mode": "temporary"}}
-            sc["stylus_secondary_button"] = {"change_pen_style": {"style": "selector", "mode": "temporary"}}
-            sc["mouse_secondary_button"] = {"change_pen_style": {"style": "selector", "mode": "temporary"}}
-        elif profile == "productivity":
-            sc["stylus_primary_button"] = {"change_pen_style": {"style": "tools", "mode": "temporary"}}
-            sc["stylus_secondary_button"] = {"change_pen_style": {"style": "selector", "mode": "temporary"}}
-            sc["mouse_secondary_button"] = {"change_pen_style": {"style": "selector", "mode": "temporary"}}
-        elif profile == "presentation":
-            sc["stylus_primary_button"] = {"change_pen_style": {"style": "shaper", "mode": "temporary"}}
-            sc["stylus_secondary_button"] = {"change_pen_style": {"style": "tools", "mode": "temporary"}}
-            sc["mouse_secondary_button"] = {"change_pen_style": {"style": "tools", "mode": "temporary"}}
-        new_json = json.dumps(data)
-        subprocess.run(["gsettings", "set", "com.github.flxzt.rnote", "engine-config", new_json], check=False, stderr=subprocess.DEVNULL)
-except Exception:
-    pass
-EOF
+  run_python_engine "sync-side-profile" "$profile"
 
   local is_running=0
   (pgrep -x xournalpp >/dev/null 2>&1 || pgrep -x rnote >/dev/null 2>&1) && is_running=1
@@ -394,94 +575,7 @@ set_pressure() {
   fi
 
   set_action "pressure_profile" "$level"
-
-  python3 - "$level" << 'EOF'
-import sys, os, json, subprocess, tempfile
-import xml.etree.ElementTree as ET
-
-def safe_atomic_write(file_path, content_bytes):
-    parent_dir = os.path.dirname(file_path)
-    if os.path.exists(file_path):
-        if os.path.islink(file_path):
-            return
-        if os.stat(file_path).st_uid != os.getuid():
-            return
-        bak_path = f"{file_path}.bak"
-        try:
-            with open(file_path, "rb") as src, open(bak_path, "wb") as dst:
-                dst.write(src.read())
-        except Exception:
-            pass
-
-    fd, tmp_path = tempfile.mkstemp(prefix=".xopp_cfg_", dir=parent_dir)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(content_bytes)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_path, file_path)
-    except Exception:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
-
-level = sys.argv[1]
-
-# 1. Update Xournal++ settings.xml safely
-xopp_path = os.path.expanduser("~/.config/xournalpp/settings.xml")
-if os.path.exists(xopp_path) and not os.path.islink(xopp_path):
-    try:
-        tree = ET.parse(xopp_path)
-        root = tree.getroot()
-        mult = "1.0"
-        min_p = "0.05"
-        if level == "soft":
-            mult, min_p = "1.8", "0.01"
-        elif level == "firm":
-            mult, min_p = "0.5", "0.15"
-        elif level == "medium":
-            mult, min_p = "1.0", "0.05"
-            
-        for prop in root.findall("property"):
-            if prop.get("name") == "pressureMultiplier":
-                prop.set("value", mult)
-            elif prop.get("name") == "minimumPressure":
-                prop.set("value", min_p)
-        ET.indent(tree, space="  ", level=0)
-        xml_data = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-        safe_atomic_write(xopp_path, xml_data)
-    except Exception:
-        pass
-
-# 2. Update Rnote engine-config safely
-try:
-    raw = subprocess.check_output(["gsettings", "get", "com.github.flxzt.rnote", "engine-config"], stderr=subprocess.DEVNULL).decode("utf-8").strip()
-    if raw.startswith("'") and raw.endswith("'"):
-        raw = raw[1:-1]
-    data = json.loads(raw)
-    
-    pcurve = "linear"
-    swidth = 2.0
-    if level == "soft":
-        pcurve, swidth = "sqrt", 3.0
-    elif level == "firm":
-        pcurve, swidth = "quadratic", 1.5
-    elif level == "medium":
-        pcurve, swidth = "linear", 2.0
-
-    if isinstance(data, dict) and "pens_config" in data and "brush_config" in data["pens_config"]:
-        bc = data["pens_config"]["brush_config"]
-        for opt_key in ["solid_options", "marker_options", "textured_options"]:
-            if opt_key in bc:
-                bc[opt_key]["pressure_curve"] = pcurve
-                if opt_key == "solid_options":
-                    bc[opt_key]["stroke_width"] = swidth
-
-        subprocess.run(["gsettings", "set", "com.github.flxzt.rnote", "brush-width-1", str(swidth)], check=False, stderr=subprocess.DEVNULL)
-        new_json = json.dumps(data)
-        subprocess.run(["gsettings", "set", "com.github.flxzt.rnote", "engine-config", new_json], check=False, stderr=subprocess.DEVNULL)
-except Exception:
-    pass
-EOF
+  run_python_engine "sync-pressure" "$level"
 
   local is_running=0
   (pgrep -x xournalpp >/dev/null 2>&1 || pgrep -x rnote >/dev/null 2>&1) && is_running=1
@@ -502,74 +596,21 @@ EOF
 
 set_output() {
   local target="$1"
-  # Target must match alphanumeric/dash/underscore
   if [[ ! "$target" =~ ^[a-zA-Z0-9_-]{1,32}$ ]]; then
     echo "Error: Invalid output target '$target'" >&2
     exit 1
   fi
 
   set_action "output_target" "$target"
+  run_python_engine "sync-hyprland-output" "$target"
 
-  local input_lua="$HOME/.config/hypr/input.lua"
-  if [[ -f "$input_lua" && ! -L "$input_lua" ]]; then
-    local out_val="$target"
-    if [[ "$target" == "auto" ]]; then
-      out_val=$(hyprctl monitors -j 2>/dev/null | jq -r '.[0].name // "eDP-1"' 2>/dev/null || echo "eDP-1")
-    elif [[ "$target" == "all" ]]; then
-      out_val=""
-    fi
-
-    python3 - "$input_lua" "$out_val" << 'EOF'
-import sys, os, re, tempfile
-
-def safe_atomic_write(file_path, content_text):
-    parent_dir = os.path.dirname(file_path)
-    if os.path.islink(file_path):
-        return
-    if os.stat(file_path).st_uid != os.getuid():
-        return
-    bak_path = f"{file_path}.bak"
-    try:
-        with open(file_path, "r", encoding="utf-8") as src, open(bak_path, "w", encoding="utf-8") as dst:
-            dst.write(src.read())
-    except Exception:
-        pass
-
-    fd, tmp_path = tempfile.mkstemp(prefix=".hypr_cfg_", dir=parent_dir)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(content_text)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_path, file_path)
-    except Exception:
-        if os.path.exists(tmp_path):
-            os.unlink(tmp_path)
-
-input_lua = sys.argv[1]
-out_val = sys.argv[2]
-
-try:
-    with open(input_lua, "r", encoding="utf-8") as f:
-        content = f.read()
-
-    content = re.sub(r'(tablet\s*=\s*\{[^}]*output\s*=\s*\")[^\"]*(\"[^}]*\})', r'\g<1>' + out_val + r'\g<2>', content)
-    content = re.sub(r'(touchdevice\s*=\s*\{[^}]*output\s*=\s*\")[^\"]*(\"[^}]*\})', r'\g<1>' + out_val + r'\g<2>', content)
-
-    safe_atomic_write(input_lua, content)
-except Exception:
-    pass
-EOF
-    hyprctl reload >/dev/null 2>&1 || true
-
-    local out_desc="$target"
-    case "$target" in
-      eDP-1) out_desc="Internal Display (eDP-1)" ;;
-      all) out_desc="All Displays (Virtual Map)" ;;
-      auto) out_desc="Auto-Detect Active Display" ;;
-    esac
-    omarchy-notification-send -g "󰍹" -t 2000 "Display Mapping" "Target: ${out_desc:-All Displays}" 2>/dev/null || true
-  fi
+  local out_desc="$target"
+  case "$target" in
+    eDP-1) out_desc="Internal Display (eDP-1)" ;;
+    all) out_desc="All Displays (Virtual Map)" ;;
+    auto) out_desc="Auto-Detect Active Display" ;;
+  esac
+  omarchy-notification-send -g "󰍹" -t 2000 "Display Mapping" "Target: ${out_desc:-All Displays}" 2>/dev/null || true
 }
 
 case "${1:-}" in

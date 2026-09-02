@@ -1,10 +1,12 @@
 /*
- * collector.c -- Coletor universal de baixo custo de dados da Caneta (Wacom AES / MPP / EMR / BLE)
- *
- * Emite uma linha JSON por intervalo.
- * Custo: < 0.1% CPU.
+ * collector.c -- Universal low-overhead telemetry collector for Active Stylus & Digitizers
+ * Emits exactly one single, validated, escaped JSON line per interval.
+ * Resource usage: < 0.1% CPU.
  */
 
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdbool.h>
@@ -14,15 +16,26 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <ctype.h>
+#include <signal.h>
+
+static volatile sig_atomic_t g_running = 1;
+
+static void handle_signal(int sig) {
+    (void)sig;
+    g_running = 0;
+}
 
 static bool read_line(const char *path, char *buf, size_t sz) {
-    int fd = open(path, O_RDONLY);
+    if (!path || !buf || sz == 0) return false;
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) return false;
     ssize_t n = read(fd, buf, sz - 1);
     close(fd);
     if (n <= 0) return false;
     buf[n] = '\0';
     char *p = strchr(buf, '\n');
+    if (p) *p = '\0';
+    p = strchr(buf, '\r');
     if (p) *p = '\0';
     return true;
 }
@@ -37,7 +50,7 @@ static long read_long(const char *path, long fallback) {
 
 static void json_escape(const char *in, char *out, size_t out_sz) {
     size_t j = 0;
-    if (out_sz == 0) return;
+    if (!in || !out || out_sz == 0) return;
     for (size_t i = 0; in[i] && j + 6 < out_sz; i++) {
         unsigned char c = (unsigned char)in[i];
         if (c == '"') {
@@ -50,10 +63,13 @@ static void json_escape(const char *in, char *out, size_t out_sz) {
             out[j++] = '\\'; out[j++] = 'r';
         } else if (c == '\t') {
             out[j++] = '\\'; out[j++] = 't';
-        } else if (c >= 32) {
+        } else if (c >= 32 && c <= 126) {
+            out[j++] = (char)c;
+        } else if (c >= 128) {
             out[j++] = (char)c;
         } else {
-            j += snprintf(&out[j], out_sz - j, "\\u%04x", c);
+            int written = snprintf(&out[j], out_sz - j, "\\u%04x", c);
+            if (written > 0) j += (size_t)written;
         }
     }
     out[j] = '\0';
@@ -74,16 +90,19 @@ static bool is_bt_pen_connected(char *pen_name, size_t pen_name_sz) {
             struct dirent *he;
             while ((he = readdir(hdir)) != NULL) {
                 if (strncmp(he->d_name, "hci", 3) == 0 && strchr(he->d_name, ':')) {
-                    connected = true;
                     char name_path[1024];
                     snprintf(name_path, sizeof(name_path), "/sys/class/bluetooth/%s/%s/name", e->d_name, he->d_name);
                     char dev_name[128] = "";
                     if (read_line(name_path, dev_name, sizeof(dev_name)) && strlen(dev_name) > 0) {
-                        if (pen_name && pen_name_sz > 0 && strcasestr(dev_name, "pen")) {
-                            snprintf(pen_name, pen_name_sz, "%s", dev_name);
+                        if (strcasestr(dev_name, "pen") || strcasestr(dev_name, "stylus") ||
+                            strcasestr(dev_name, "wacom") || strcasestr(dev_name, "pn579x")) {
+                            if (pen_name && pen_name_sz > 0) {
+                                snprintf(pen_name, pen_name_sz, "%s", dev_name);
+                            }
+                            connected = true;
+                            break;
                         }
                     }
-                    break;
                 }
             }
             closedir(hdir);
@@ -107,16 +126,19 @@ static bool is_process_running(const char *proc_name) {
     if (!dir) return false;
     struct dirent *e;
     bool found = false;
-    size_t plen = strlen(proc_name);
+    uid_t my_uid = getuid();
     while ((e = readdir(dir)) != NULL) {
         if (isdigit(e->d_name[0])) {
             char comm_path[512];
             snprintf(comm_path, sizeof(comm_path), "/proc/%s/comm", e->d_name);
-            char comm[64] = "";
-            if (read_line(comm_path, comm, sizeof(comm))) {
-                if (strncmp(comm, proc_name, plen) == 0) {
-                    found = true;
-                    break;
+            struct stat st;
+            if (stat(comm_path, &st) == 0 && st.st_uid == my_uid) {
+                char comm[64] = "";
+                if (read_line(comm_path, comm, sizeof(comm))) {
+                    if (strcmp(comm, proc_name) == 0) {
+                        found = true;
+                        break;
+                    }
                 }
             }
         }
@@ -200,24 +222,29 @@ static void collect_and_print(void) {
     if (home) {
         char cfg_path[512];
         snprintf(cfg_path, sizeof(cfg_path), "%s/.config/omarchy/pen-actions.json", home);
-        FILE *f = fopen(cfg_path, "r");
-        if (f) {
-            char line[256];
-            while (fgets(line, sizeof(line), f)) {
-                char k[64], v[64];
-                long num_val = -1;
-                if (sscanf(line, " \"%63[^\"]\": \"%63[^\"]\"", k, v) == 2) {
-                    if (strcmp(k, "single") == 0) snprintf(single_act, sizeof(single_act), "%s", v);
-                    else if (strcmp(k, "double") == 0) snprintf(double_act, sizeof(double_act), "%s", v);
-                    else if (strcmp(k, "long") == 0) snprintf(long_act, sizeof(long_act), "%s", v);
-                    else if (strcmp(k, "side_profile") == 0) snprintf(side_profile, sizeof(side_profile), "%s", v);
-                    else if (strcmp(k, "pressure_profile") == 0) snprintf(pressure_profile, sizeof(pressure_profile), "%s", v);
-                    else if (strcmp(k, "output_target") == 0) snprintf(output_target, sizeof(output_target), "%s", v);
-                } else if (sscanf(line, " \"%63[^\"]\": %ld", k, &num_val) == 2) {
-                    if (strcmp(k, "last_battery") == 0) last_battery = num_val;
+        int cfg_fd = open(cfg_path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        if (cfg_fd >= 0) {
+            FILE *f = fdopen(cfg_fd, "r");
+            if (f) {
+                char line[256];
+                while (fgets(line, sizeof(line), f)) {
+                    char k[64], v[64];
+                    long num_val = -1;
+                    if (sscanf(line, " \"%63[^\"]\": \"%63[^\"]\"", k, v) == 2) {
+                        if (strcmp(k, "single") == 0) snprintf(single_act, sizeof(single_act), "%s", v);
+                        else if (strcmp(k, "double") == 0) snprintf(double_act, sizeof(double_act), "%s", v);
+                        else if (strcmp(k, "long") == 0) snprintf(long_act, sizeof(long_act), "%s", v);
+                        else if (strcmp(k, "side_profile") == 0) snprintf(side_profile, sizeof(side_profile), "%s", v);
+                        else if (strcmp(k, "pressure_profile") == 0) snprintf(pressure_profile, sizeof(pressure_profile), "%s", v);
+                        else if (strcmp(k, "output_target") == 0) snprintf(output_target, sizeof(output_target), "%s", v);
+                    } else if (sscanf(line, " \"%63[^\"]\": %ld", k, &num_val) == 2) {
+                        if (strcmp(k, "last_battery") == 0) last_battery = num_val;
+                    }
                 }
+                fclose(f);
+            } else {
+                close(cfg_fd);
             }
-            fclose(f);
         }
     }
 
@@ -237,7 +264,9 @@ static void collect_and_print(void) {
     bool xopp_running = is_process_running("xournalpp");
     bool rnote_running = is_process_running("rnote");
 
-    printf("{\"present\":%s,\"capacity\":%ld,\"last_battery\":%ld,\"status\":\"%s\",\"model\":\"%s\","
+    char out_buf[2048];
+    int n = snprintf(out_buf, sizeof(out_buf),
+           "{\"present\":%s,\"capacity\":%ld,\"last_battery\":%ld,\"status\":\"%s\",\"model\":\"%s\","
            "\"bt_connected\":%s,\"touchscreen\":%s,\"xopp_running\":%s,\"rnote_running\":%s,"
            "\"side_profile\":\"%s\",\"pressure_profile\":\"%s\",\"output_target\":\"%s\","
            "\"actions\":{\"single\":\"%s\",\"double\":\"%s\",\"long\":\"%s\"}}\n",
@@ -256,10 +285,22 @@ static void collect_and_print(void) {
            esc_single,
            esc_double,
            esc_long);
-    fflush(stdout);
+
+    if (n > 0 && (size_t)n < sizeof(out_buf)) {
+        fputs(out_buf, stdout);
+        fflush(stdout);
+    }
 }
 
 int main(int argc, char **argv) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = handle_signal;
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGHUP, &sa, NULL);
+    signal(SIGPIPE, SIG_IGN);
+
     int interval = 3;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--interval") == 0 && i + 1 < argc) {
@@ -272,9 +313,11 @@ int main(int argc, char **argv) {
         }
     }
 
-    while (1) {
+    while (g_running) {
         collect_and_print();
-        sleep(interval);
+        for (int s = 0; s < interval && g_running; s++) {
+            sleep(1);
+        }
     }
     return 0;
 }
