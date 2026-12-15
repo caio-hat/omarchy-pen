@@ -5,14 +5,19 @@ import Quickshell.Io
 import Quickshell.Bluetooth
 import qs.Ui
 import qs.Commons
+import qs.Commons as Commons
 
 Panel {
   id: root
   moduleName: "caiohat.pen"
   manageIpc: false
 
-  implicitWidth: button.implicitWidth
-  implicitHeight: button.implicitHeight
+  // Bar geometry: one icon slot along the bar, the bar's full thickness across it.
+  readonly property bool vertical: bar ? bar.vertical : false
+  readonly property int barSize: bar ? bar.barSize : Style.bar.sizeHorizontal
+
+  implicitWidth: vertical ? barSize : button.implicitWidth
+  implicitHeight: vertical ? button.implicitHeight : barSize
 
   readonly property bool hideWhenDisconnected: setting("hideWhenDisconnected", false)
   readonly property bool isVisible: !hideWhenDisconnected || penPresent || penCapacity >= 0 || btConnected
@@ -23,9 +28,9 @@ Panel {
   }
 
   // --- Tokens de Tema -----------------------------------------------------
-  readonly property color foreground: bar ? bar.foreground : Color.foreground
-  readonly property color urgent: bar ? bar.urgent : Color.urgent
-  readonly property color accent: Color.accent
+  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
+  readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
+  readonly property color accent: Commons.Color.accent
   readonly property color dim: Util.alpha(foreground, 0.66)
   readonly property color rail: Util.alpha(foreground, 0.18)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
